@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as viewerRoute from '@/app/api/analysis/[owner]/[name]/route';
-import { handleViewer, VIEWER_CACHE } from '@/lib/api/viewer';
+import { CURATED_READ_TIMEOUT_MS, handleViewer, VIEWER_CACHE } from '@/lib/api/viewer';
 import type { Analysis } from '@/lib/analysis/types';
 import { putCached } from '@/lib/db/cache';
 import { setDb } from '@/lib/db/client';
@@ -71,6 +71,27 @@ describe('GET /api/analysis/:owner/:name (public viewer lookup)', () => {
     await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
     const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
     expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a row at an older head, analysed after the snapshot window.to, does not shadow a rebuilt snapshot', async () => {
+    const old = sampleAnalysis('Octo', 'Repo', 'd'.repeat(40));
+    old.window = { ...old.window, to: 1_700_000_000 }; // an older head: earlier human-commit time
+    await putCached(old, NOW); // analysed after the snapshot's window.to (1_710_000_000)
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a slow database read falls back to the snapshot after the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      setDb({ query: () => new Promise(() => undefined) });
+      const pending = handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+      await vi.advanceTimersByTimeAsync(CURATED_READ_TIMEOUT_MS + 10);
+      const res = await pending;
+      expect((await res.json()).source).toBe('gallery');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a live row older than the snapshot is ignored', async () => {

@@ -221,6 +221,23 @@ describe('cache hits', () => {
     expect(await res.json()).toMatchObject({ status: 'cached', source: 'gallery' });
   });
 
+  it('a curated repo whose head moved and whose database is down returns db_unavailable and takes no unit', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    h.fetchFacts.mockResolvedValue(facts({ headSha: SHA2 }));
+    const real = pgAdapter(t.pg);
+    setDb({
+      query: async (sql, params) => {
+        if (/FROM analyses|jobs/.test(sql)) throw new Error('boom');
+        return real.query(sql, params);
+      },
+    });
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe('db_unavailable');
+    expect(h.work).toHaveLength(0);
+    expect(await unit()).toBe(0);
+  });
+
   it('a locked visitor gets 401 for a curated repo: no GitHub call, no lookup', async () => {
     const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
     const res = await handleAnalyze(

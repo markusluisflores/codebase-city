@@ -18,6 +18,16 @@ export interface ViewerDeps {
 export const VIEWER_CACHE = 'public, max-age=0, s-maxage=300';
 // A miss is never cached: a visitor who analyses a small repo must see it as soon as the job is done.
 const MISS_CACHE = 'no-store';
+/** A curated repo's live-row read may not delay the showcase: past this the snapshot is served. */
+export const CURATED_READ_TIMEOUT_MS = 1500;
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timeout')), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 /**
  * GET /api/analysis/:owner/:name. Public. Reads the static gallery and the Postgres row (a curated repo's live row
@@ -53,7 +63,10 @@ export async function handleViewer(
     // database error or row that fails validation (getCached returns null for one): the showcase never breaks.
     let newer: Awaited<ReturnType<typeof getCached>> = null;
     try {
-      const row = await getCached(owner, name, SCHEMA_VERSION);
+      const row = await withTimeout(
+        getCached(owner, name, SCHEMA_VERSION),
+        CURATED_READ_TIMEOUT_MS,
+      );
       if (row && liveIsNewer(gallery, row)) newer = row;
     } catch {
       newer = null;
