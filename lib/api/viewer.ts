@@ -1,6 +1,7 @@
 import { SCHEMA_VERSION } from '@/lib/analysis/schema';
 import type { Analysis } from '@/lib/analysis/types';
 import { getCached } from '@/lib/db/cache';
+import { isJobDoneFor } from '@/lib/db/jobs';
 import { liveIsNewer } from '@/lib/curated';
 import { readGallery } from '@/lib/gallery';
 import { isGitHubOwner } from '@/lib/repo/url';
@@ -9,6 +10,8 @@ import { apiError, streamEnvelope } from './response';
 
 export interface ViewerDeps {
   gallery?: (owner: string, name: string) => Promise<Analysis | null>;
+  /** Whether a job id is a finished job of the repo (lower-case owner and name). */
+  jobDone?: (id: string, owner: string, name: string) => Promise<boolean>;
 }
 
 /**
@@ -20,6 +23,26 @@ export const VIEWER_CACHE = 'public, max-age=0, s-maxage=300';
 const MISS_CACHE = 'no-store';
 /** A curated repo's live-row read may not delay the showcase: past this the snapshot is served. */
 export const CURATED_READ_TIMEOUT_MS = 1500;
+
+const REDIRECT_CACHE = 'public, max-age=0, s-maxage=86400';
+const REDIRECT_CACHE_SHORT = 'public, max-age=0, s-maxage=60';
+const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The version in a non-empty query string: the job id for exactly `?v=<lower-case UUID>`, `undefined` for
+ * anything else (another parameter, a repeat, a malformed or oversize value, a bare `?`).
+ */
+function versionOf(search: string): string | undefined {
+  const m = /^\?v=([^&]*)$/.exec(search);
+  return m && JOB_ID.test(m[1]!) ? m[1] : undefined;
+}
+
+function redirect(location: string, short: boolean): Response {
+  return new Response(null, {
+    status: 308,
+    headers: { location, 'cache-control': short ? REDIRECT_CACHE_SHORT : REDIRECT_CACHE },
+  });
+}
 
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -41,7 +64,14 @@ export async function handleViewer(
 ): Promise<Response> {
   if (!isGitHubOwner(owner) || !validateOwnerName(name)) return apiError('invalid_repo');
   // The CDN keys on the full URL, so a query string or a case variant would each cost one database
-  // read of a possibly 8 MB row. Anything but the canonical URL is redirected before any read.
+  // read of a possibly 8 MB row. Anything but the canonical URL is redirected before any read, with one
+  // exception: `?v=<job id>`, which the viewer adds after a job finishes so the reload is a new URL
+  // instead of the 5-minute-old CDN copy. The id must be a UUID of a finished job of THIS repo (a small
+  // indexed read, no analysis read), so the distinct URLs that can ever be served an analysis are bounded
+  // by real, quota-limited analyses, not by what a caller can type. A well-formed random UUID still costs
+  // one function call, one indexed `jobs` read and a 60 s cached 308 per distinct URL (public and
+  // unauthenticated, unlike `/api/jobs/:id`; before this a junk query cost no read), never an analysis read.
+  // The body never depends on it.
   if (requestUrl !== undefined) {
     const canonical = `/api/analysis/${owner.toLowerCase()}/${name.toLowerCase()}`;
     let url: URL | null = null;
@@ -50,11 +80,24 @@ export async function handleViewer(
     } catch {
       url = null;
     }
-    if (url && (url.pathname !== canonical || requestUrl.includes('?'))) {
-      return new Response(null, {
-        status: 308,
-        headers: { location: canonical, 'cache-control': 'public, max-age=0, s-maxage=86400' },
-      });
+    if (url) {
+      const version = requestUrl.includes('?') ? versionOf(url.search) : null;
+      if (url.pathname !== canonical || version === undefined) return redirect(canonical, false);
+      if (version !== null) {
+        let verified = false;
+        try {
+          verified = await (deps.jobDone ?? isJobDoneFor)(
+            version,
+            owner.toLowerCase(),
+            name.toLowerCase(),
+          );
+        } catch {
+          verified = false;
+        }
+        // Well-formed but unverified (a lookup error, a job not finished yet): the URL may be good a
+        // minute from now, so this redirect must not be pinned for a day.
+        if (!verified) return redirect(canonical, true);
+      }
     }
   }
   const gallery = await (deps.gallery ?? readGallery)(owner, name);

@@ -257,6 +257,29 @@ describe('ViewerLoader', () => {
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
   });
 
+  it('reloads with the finished job id as ?v=, after an ordinary first load without one', async () => {
+    const JOB = '11111111-1111-4111-8111-111111111111';
+    const analysisUrls: string[] = [];
+    const base = readyFetch(true, () => '2026-11-03T10:00:00.000Z');
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.startsWith('/api/analysis/')) analysisUrls.push(url);
+      if (url === '/api/analyze') return Promise.resolve(Response.json({ status: 'job', id: JOB }));
+      if (url === `/api/jobs/${JOB}`)
+        return Promise.resolve(Response.json({ phase: 'done', errorCode: null, message: null }));
+      return base(url);
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for new commits' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check and re-analyse' }));
+    await waitFor(() => expect(analysisUrls).toHaveLength(2));
+    expect(analysisUrls).toEqual(['/api/analysis/octo/repo', `/api/analysis/octo/repo?v=${JOB}`]);
+    // The old analysis came back anyway: the fallback note and Reload stay, and Reload keeps the version.
+    await waitFor(() => expect(screen.getByText(/may show the previous one/i)).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(analysisUrls).toHaveLength(3));
+    expect(analysisUrls[2]).toBe(`/api/analysis/octo/repo?v=${JOB}`);
+  });
+
   it('shows no stale note when the reload returns a newer analysis', async () => {
     const JOB = '11111111-1111-4111-8111-111111111111';
     let stamp = '2026-11-03T10:00:00.000Z';
@@ -344,6 +367,44 @@ describe('ViewerLoader', () => {
     expect(await screen.findByLabelText(/demo password/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Unlock and analyse' })).toBeTruthy();
     expect(screen.queryByLabelText(/github repository/i)).toBeNull();
+  });
+
+  it('first analysis: after the job finishes the reload carries the job id and shows the viewer', async () => {
+    const JOB = '22222222-2222-4222-8222-222222222222';
+    const analysisUrls: string[] = [];
+    let done = false;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.startsWith('/api/analysis/')) {
+        analysisUrls.push(url);
+        return Promise.resolve(
+          done
+            ? Response.json({ source: 'live', analysedAt: '2026-11-25T10:00:00.000Z', analysis })
+            : Response.json({ error: 'analysis_not_found', message: 'x' }, { status: 404 }),
+        );
+      }
+      if (url === '/api/analyze') return Promise.resolve(Response.json({ status: 'job', id: JOB }));
+      if (url === `/api/jobs/${JOB}`) {
+        done = true;
+        return Promise.resolve(Response.json({ phase: 'done', errorCode: null, message: null }));
+      }
+      return notFoundFetch(true)(url);
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: /analyse/i }));
+    await waitFor(() => expect(screen.getByTestId('city')).toBeTruthy());
+    expect(analysisUrls).toEqual(['/api/analysis/octo/repo', `/api/analysis/octo/repo?v=${JOB}`]);
+  });
+
+  it('Try again after an error with no finished job asks for the bare URL, never ?v=', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.startsWith('/api/analysis/')) urls.push(url);
+      return Promise.reject(new Error('offline'));
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(urls.length).toBeGreaterThanOrEqual(2));
+    expect(urls.every((u) => u === '/api/analysis/octo/repo')).toBe(true);
   });
 
   it('offers the prefilled analyse form on a not-analysed repo when already unlocked', async () => {

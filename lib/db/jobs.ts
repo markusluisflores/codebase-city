@@ -50,6 +50,20 @@ function toJob(r: JobRow): Job {
 }
 
 /**
+ * Whether the job is a finished (`done`) one for this repo. A plain read for the public viewer route:
+ * unlike `getJob` it never sweeps or changes a row, so an unauthenticated caller holding a job id
+ * cannot trigger anything. Owner and name are matched lower-case, as jobs are keyed.
+ */
+export async function isJobDoneFor(id: string, owner: string, name: string): Promise<boolean> {
+  if (!UUID_RE.test(id)) return false;
+  const rows = await getDb().query<{ id: string }>(
+    `SELECT id FROM jobs WHERE id = $1 AND owner = $2 AND name = $3 AND phase = 'done'`,
+    [id, keyPart(owner), keyPart(name)],
+  );
+  return rows.length > 0;
+}
+
+/**
  * Moves a non-terminal job to `failed` and, if it holds a unit, gives that unit back to its stored
  * reservation date, all in ONE statement. The row lock plus the non-terminal check mean exactly one
  * caller can win, so the unit is released exactly once however many callers race (the sweep, a

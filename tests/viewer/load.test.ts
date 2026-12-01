@@ -11,6 +11,19 @@ describe('canonicalRepo', () => {
 });
 
 describe('loadAnalysis', () => {
+  it('adds the version as ?v= only when one is given', async () => {
+    const analysis = sampleAnalysis('octo', 'repo');
+    const fetcher = vi.fn(() => json({ source: 'live', analysedAt: null, analysis }));
+    await loadAnalysis('Octo', 'Repo', fetcher, undefined, '11111111-1111-4111-8111-111111111111');
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/analysis/octo/repo?v=11111111-1111-4111-8111-111111111111',
+      expect.anything(),
+    );
+    fetcher.mockClear();
+    await loadAnalysis('Octo', 'Repo', fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/analysis/octo/repo', expect.anything());
+  });
+
   it('requests the canonical route and returns ready', async () => {
     const analysis = sampleAnalysis('octo', 'repo');
     const fetcher = vi.fn(() =>

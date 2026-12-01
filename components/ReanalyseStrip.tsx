@@ -30,7 +30,7 @@ export function ReanalyseStrip({
   analysedAt: string | null;
   headSha: string;
   /** Reloads the viewer's data (the job finished). */
-  onDone: () => void;
+  onDone: (jobId?: string) => void;
   /** The reload still returned the previous analysis (the CDN copy lives for up to 5 minutes). */
   stale?: boolean;
   onReload?: () => void;

@@ -25,7 +25,7 @@ export function AnalyseForm({
   /** The `owner/name` the page already shows. When the finished analysis is for it, `onDone` runs instead of navigating. */
   currentRepo?: string;
   /** Reloads the page's own repo (used with `currentRepo`). */
-  onDone?: () => void;
+  onDone?: (jobId?: string) => void;
   /** Moves focus to the repo field on mount (the visitor just unlocked). */
   autoFocusRepo?: boolean;
   /** Starts analysing `initialRepo` on mount (the visitor just unlocked on that repo's page). */
