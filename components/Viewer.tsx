@@ -37,7 +37,7 @@ export interface ViewerProps {
    * Turns on "Check for new commits" for unlocked visitors on a live analysis. `onDone` reloads the data
    * when a re-analysis finishes; `stale` says the reload still returned the previous analysis.
    */
-  reanalyse?: { onDone: () => void; stale: boolean; onReload: () => void };
+  reanalyse?: { onDone: (jobId?: string) => void; stale: boolean; onReload: () => void };
 }
 
 const MODE_LABEL: Record<ColourMode, string> = {

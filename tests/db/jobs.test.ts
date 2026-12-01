@@ -1,5 +1,11 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createOrReuseJob, getJob, markSandboxStarted, setJobPhase } from '@/lib/db/jobs';
+import {
+  createOrReuseJob,
+  getJob,
+  isJobDoneFor,
+  markSandboxStarted,
+  setJobPhase,
+} from '@/lib/db/jobs';
 import { DAILY_LIMIT, MONTHLY_LIMIT, releaseQuota, reserveQuota } from '@/lib/db/limits';
 import { setDb } from '@/lib/db/client';
 import { pgAdapter, useTestDb } from '../helpers/pgliteDb';
@@ -363,5 +369,29 @@ describe('refund line: only a failure before the Sandbox exists refunds', () => 
       [id],
     );
     expect(r.rows[0]?.sandbox_started).toBe(false);
+  });
+});
+
+describe('isJobDoneFor', () => {
+  it('is true only for a finished job of that exact repo, and changes nothing', async () => {
+    const { id } = await createOrReuseJob('octo', 'repo', NOON);
+    expect(await isJobDoneFor(id, 'octo', 'repo')).toBe(false); // still queued
+    await setJobPhase(id, 'done');
+    expect(await isJobDoneFor(id, 'octo', 'repo')).toBe(true);
+    expect(await isJobDoneFor(id, 'Octo', 'REPO')).toBe(true); // keys are lower-case
+    expect(await isJobDoneFor(id, 'octo', 'other')).toBe(false);
+    expect(await isJobDoneFor('11111111-1111-4111-8111-111111111111', 'octo', 'repo')).toBe(false);
+  });
+
+  it('is false for a failed job, and never sweeps an old unfinished one', async () => {
+    const failed = await createOrReuseJob('octo', 'one', NOON);
+    await setJobPhase(failed.id, 'failed', 'clone_failed');
+    expect(await isJobDoneFor(failed.id, 'octo', 'one')).toBe(false);
+    const old = await createOrReuseJob('octo', 'two', at(NOON, -10 * MIN));
+    expect(await isJobDoneFor(old.id, 'octo', 'two')).toBe(false);
+    expect(
+      (await t.pg.query<{ phase: string }>('SELECT phase FROM jobs WHERE id = $1', [old.id]))
+        .rows[0]?.phase,
+    ).toBe('queued');
   });
 });

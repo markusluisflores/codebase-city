@@ -214,3 +214,70 @@ describe('readGallery', () => {
     expect(await readGallery('octo', 'repo', join(dir, 'missing'))).toBeNull();
   });
 });
+
+describe('GET /api/analysis/:owner/:name?v=<job id> (versioned reload)', () => {
+  const JOB = '11111111-1111-4111-8111-111111111111';
+  const url = (q: string) => `http://localhost/api/analysis/octo/repo${q}`;
+  const ok = async () => true;
+
+  it('serves the same body and cache header for a verified version, keyed only by the URL', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    const plain = await handleViewer('octo', 'repo', { jobDone: ok }, url(''));
+    const versioned = await handleViewer('octo', 'repo', { jobDone: ok }, url(`?v=${JOB}`));
+    expect(versioned.status).toBe(200);
+    expect(versioned.headers.get('cache-control')).toBe(VIEWER_CACHE);
+    expect(await versioned.text()).toBe(await plain.text());
+  });
+
+  it('checks the version against a finished job of this repo, lower-cased', async () => {
+    const jobDone = vi.fn(ok);
+    await handleViewer('Octo', 'Repo', { jobDone, gallery: async () => null }, url(`?v=${JOB}`));
+    expect(jobDone).toHaveBeenCalledWith(JOB, 'octo', 'repo');
+  });
+
+  it.each([
+    ['an unknown job', async () => false],
+    [
+      'a failing job lookup',
+      async () => {
+        throw new Error('db down');
+      },
+    ],
+  ])(
+    'redirects %s to the canonical URL with a short cache, before any analysis read',
+    async (_n, jobDone) => {
+      const gallery = vi.fn(async () => null);
+      const res = await handleViewer('octo', 'repo', { jobDone, gallery }, url(`?v=${JOB}`));
+      expect(res.status).toBe(308);
+      expect(res.headers.get('location')).toBe('/api/analysis/octo/repo');
+      expect(res.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=60');
+      expect(gallery).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['junk', '?v=abc'],
+    ['an oversize value', `?v=${JOB}${JOB}`],
+    ['upper case', '?v=AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'],
+    ['a second version', `?v=${JOB}&v=${JOB}`],
+    ['an extra parameter', `?v=${JOB}&x=1`],
+    ['another parameter', '?x=1'],
+    ['an empty version', '?v='],
+    ['a bare question mark', '?'],
+  ])('redirects %s with the long cache and never looks the job up', async (_n, q) => {
+    const jobDone = vi.fn(ok);
+    const gallery = vi.fn(async () => null);
+    const res = await handleViewer('octo', 'repo', { jobDone, gallery }, url(q));
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe('/api/analysis/octo/repo');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=86400');
+    expect(jobDone).not.toHaveBeenCalled();
+    expect(gallery).not.toHaveBeenCalled();
+  });
+
+  it('a verified version on a not-analysed repo is still an uncached 404', async () => {
+    const res = await handleViewer('octo', 'repo', { jobDone: ok }, url(`?v=${JOB}`));
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+});

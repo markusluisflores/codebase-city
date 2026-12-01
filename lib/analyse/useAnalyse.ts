@@ -48,7 +48,8 @@ export function useAnalyse({
 }: {
   /** The `owner/name` the page already shows. A finished analysis of it calls `onDone` instead of navigating. */
   currentRepo?: string;
-  onDone?: () => void;
+  /** Called with the id of the job that just finished (none when the answer was "cached"). */
+  onDone?: (jobId?: string) => void;
   refresh?: boolean;
 }) {
   const router = useRouter();
@@ -89,7 +90,13 @@ export function useAnalyse({
         if (!res.ok) return setStep({ kind: 'error', code: codeOf(body) });
         if (body.phase === 'done') {
           setStep({ kind: 'done' });
-          return finish(routerRef.current, target.current, currentRef.current, doneRef.current);
+          return finish(
+            routerRef.current,
+            target.current,
+            currentRef.current,
+            doneRef.current,
+            jobId,
+          );
         }
         if (body.phase === 'failed') {
           const code = typeof body.errorCode === 'string' ? body.errorCode : 'internal_error';
@@ -162,9 +169,10 @@ function finish(
   router: ReturnType<typeof useRouter>,
   repo: string | null,
   current: string | undefined,
-  onDone: (() => void) | undefined,
+  onDone: ((jobId?: string) => void) | undefined,
+  jobId?: string,
 ): void {
-  if (onDone && repo !== null && repo === current?.toLowerCase()) return onDone();
+  if (onDone && repo !== null && repo === current?.toLowerCase()) return onDone(jobId);
   const [owner, name] = (repo ?? '').split('/');
   if (owner && name) router.push(`/r/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`);
 }

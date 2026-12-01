@@ -43,7 +43,7 @@ export function AnalyseGate({
 }: {
   initialRepo?: string;
   currentRepo?: string;
-  onDone?: () => void;
+  onDone?: (jobId?: string) => void;
 }) {
   const { session, refresh, lock } = useSession();
   const panelId = useId();

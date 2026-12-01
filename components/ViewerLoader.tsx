@@ -26,7 +26,7 @@ export function ViewerLoader({ owner, repo }: { owner: string; repo: string }) {
           <AnalyseGate
             initialRepo={`${owner}/${repo}`}
             currentRepo={`${owner}/${repo}`}
-            onDone={reload}
+            onDone={(jobId) => reload(jobId)}
           />
           <p>
             <Link href="/">Back to the gallery</Link>
@@ -37,7 +37,7 @@ export function ViewerLoader({ owner, repo }: { owner: string; repo: string }) {
       return (
         <main id="main" tabIndex={-1} className={s.state}>
           <h1>Could not open this analysis</h1>
-          <ErrorState code={state.code} onRetry={reload} retryLabel="Try again" />
+          <ErrorState code={state.code} onRetry={() => reload()} retryLabel="Try again" />
           <p>
             <Link href="/">Back to the gallery</Link>
           </p>
@@ -50,12 +50,12 @@ export function ViewerLoader({ owner, repo }: { owner: string; repo: string }) {
           source={state.source}
           analysedAt={state.analysedAt}
           reanalyse={{
-            onDone: () => {
+            onDone: (jobId) => {
               setReplaced({ at: state.analysedAt });
-              reload();
+              reload(jobId);
             },
             stale: replaced !== null && state.analysedAt === replaced.at,
-            onReload: reload,
+            onReload: () => reload(),
           }}
         />
       );

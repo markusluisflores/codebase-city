@@ -51,12 +51,16 @@ export async function loadAnalysis(
   name: string,
   fetcher: Fetcher = (url, init) => fetch(url, init),
   signal?: AbortSignal,
+  /** The id of the job that just finished: makes the request a new URL, so the CDN's older copy is skipped. */
+  version?: string,
 ): Promise<ViewerState> {
   const c = canonicalRepo(owner, name);
   let res: Response;
   try {
     res = await fetcher(
-      `/api/analysis/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.name)}`,
+      `/api/analysis/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.name)}${
+        version ? `?v=${encodeURIComponent(version)}` : ''
+      }`,
       { signal },
     );
   } catch {
