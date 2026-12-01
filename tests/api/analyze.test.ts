@@ -160,14 +160,80 @@ describe('request handling and authorization', () => {
 });
 
 describe('cache hits', () => {
-  it('a repo in the static gallery returns the gallery result: no GitHub, no quota, no Sandbox, no job', async () => {
+  it('a curated repo with an unchanged head is cached from the snapshot: one GitHub lookup, no job, no unit', async () => {
     const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
     const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
-    expect(await res.json()).toMatchObject({ status: 'cached', source: 'gallery', headSha: SHA });
-    expect(h.fetchFacts).not.toHaveBeenCalled();
+    expect(await res.json()).toMatchObject({
+      status: 'cached',
+      source: 'gallery',
+      headSha: SHA,
+      analysedAt: null,
+    });
+    expect(h.fetchFacts).toHaveBeenCalledTimes(1);
     expect(h.sandbox.created).toHaveLength(0);
-    expect(await counters()).toEqual({});
+    expect(h.work).toHaveLength(0);
+    expect(await unit()).toBe(0);
     expect((await t.pg.query('SELECT 1 FROM jobs')).rows).toHaveLength(0);
+  });
+
+  it('a curated repo whose head moved starts a job and takes the per-IP and global units', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    h.fetchFacts.mockResolvedValue(facts({ headSha: SHA2 }));
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect(await res.json()).toMatchObject({ status: 'job' });
+    expect(await unit()).toBe(1);
+    await drain(h);
+    expect((await getCached('octo', 'repo', SCHEMA_VERSION))?.analysis.repo.headSha).toBe(SHA2);
+  });
+
+  it('a curated repo whose newer live row has the current head is cached from the live row', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo', SHA2), NOW);
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    h.fetchFacts.mockResolvedValue(facts({ headSha: SHA2 }));
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect(await res.json()).toMatchObject({
+      status: 'cached',
+      source: 'live',
+      headSha: SHA2,
+      analysedAt: NOW.toISOString(),
+    });
+    expect(h.work).toHaveLength(0);
+    expect(await unit()).toBe(0);
+  });
+
+  it('a curated repo with a stale (older than the snapshot) live row is judged against the snapshot', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo', SHA2), new Date('2024-01-01T00:00:00Z'));
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps); // facts head is SHA
+    expect(await res.json()).toMatchObject({ status: 'cached', source: 'gallery', headSha: SHA });
+  });
+
+  it('a curated repo still answers "unchanged" from the snapshot when the database read fails', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    const real = pgAdapter(t.pg);
+    setDb({
+      query: async (sql, params) => {
+        if (/FROM analyses/.test(sql)) throw new Error('boom');
+        return real.query(sql, params);
+      },
+    });
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect(await res.json()).toMatchObject({ status: 'cached', source: 'gallery' });
+  });
+
+  it('a locked visitor gets 401 for a curated repo: no GitHub call, no lookup', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    const res = await handleAnalyze(
+      new Request('http://localhost/api/analyze', {
+        method: 'POST',
+        body: JSON.stringify({ repo: 'octo/repo' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+      h.deps,
+    );
+    expect(res.status).toBe(401);
+    expect(h.fetchFacts).not.toHaveBeenCalled();
+    expect(await counters()).toEqual({});
   });
 
   it('the same head SHA is a hit that consumes no quota and starts no Sandbox', async () => {

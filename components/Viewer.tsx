@@ -52,7 +52,7 @@ const MODE_LABEL: Record<ColourMode, string> = {
 type View = '3d' | '2d';
 
 /** The viewer for one stored analysis: top bar, report card, canvas with legend and picker, details. */
-export function Viewer({ analysis, source, analysedAt, reanalyse }: ViewerProps) {
+export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   const { repo, window: win, files, districts, report, stats } = analysis;
   const [mode, setMode] = useState<ColourMode>('hotspot');
   const [view, setView] = useState<View>('3d');
@@ -192,7 +192,6 @@ export function Viewer({ analysis, source, analysedAt, reanalyse }: ViewerProps)
       {reanalyse ? (
         <ReanalyseStrip
           repo={`${repo.owner}/${repo.name}`}
-          source={source}
           analysedAt={analysedAt}
           headSha={repo.headSha}
           onDone={reanalyse.onDone}

@@ -63,7 +63,6 @@ function strip(over: Partial<React.ComponentProps<typeof ReanalyseStrip>> = {}) 
   render(
     <ReanalyseStrip
       repo="octo/repo"
-      source="live"
       analysedAt="2026-11-03T10:00:00.000Z"
       headSha="a1b2c3d4e5f6"
       onDone={onDone}
@@ -82,12 +81,6 @@ const confirm = async () => {
 };
 
 describe('ReanalyseStrip: who sees it', () => {
-  it('shows nothing for a gallery analysis, even when unlocked', async () => {
-    strip({ source: 'gallery' });
-    await flush();
-    expect(screen.queryByRole('button', { name: /check for new commits/i })).toBeNull();
-  });
-
   it('shows nothing to a locked visitor', async () => {
     unlocked = false;
     strip();
@@ -95,10 +88,21 @@ describe('ReanalyseStrip: who sees it', () => {
     expect(screen.queryByRole('button', { name: /check for new commits/i })).toBeNull();
   });
 
-  it('shows the button to an unlocked visitor on a live analysis', async () => {
+  it('shows the button to an unlocked visitor, for a live analysis and for a curated snapshot (null analysedAt)', async () => {
     strip();
     await flush();
     expect(screen.getByRole('button', { name: 'Check for new commits' })).toBeTruthy();
+    cleanup();
+    strip({ analysedAt: null });
+    await flush();
+    expect(screen.getByRole('button', { name: 'Check for new commits' })).toBeTruthy();
+  });
+
+  it('shows nothing to a locked visitor on a curated snapshot either', async () => {
+    unlocked = false;
+    strip({ analysedAt: null });
+    await flush();
+    expect(screen.queryByRole('button', { name: /check for new commits/i })).toBeNull();
   });
 });
 

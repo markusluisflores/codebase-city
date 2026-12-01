@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setDb } from '@/lib/db/client';
-import { backfillCards, listLiveCards } from '@/lib/db/cards';
+import { backfillCards, listCardsFor, listLiveCards } from '@/lib/db/cards';
 import { putCached, putCard } from '@/lib/db/cache';
 import { SCHEMA_VERSION } from '@/lib/analysis/schema';
 import {
@@ -34,10 +34,26 @@ describe('mergeCards', () => {
     expect(out.map((c) => c.name)).toEqual(['one', 'two', 'three']);
   });
 
-  it('drops a live card for a curated repo, ignoring case (curated wins)', () => {
-    const out = mergeCards([card('Facebook', 'React', false)], [card('facebook', 'react', true)]);
-    expect(out).toHaveLength(1);
-    expect(out[0]!.live).toBe(false);
+  it('a live card for a curated repo that is the same day or newer replaces it in place, without the Live label', () => {
+    const curated = [
+      card('x', 'first', false, '2026-11-01'),
+      card('Facebook', 'React', false, '2026-11-01'),
+    ];
+    const out = mergeCards(curated, [card('facebook', 'react', true, '2026-11-20')]);
+    expect(out.map((c) => c.name)).toEqual(['first', 'react']);
+    expect(out[1]).toMatchObject({ live: false, analysedOn: '2026-11-20' });
+    expect(
+      mergeCards(curated, [card('facebook', 'react', true, '2026-11-01')])[1]!.analysedOn,
+    ).toBe('2026-11-01');
+    expect(out).toHaveLength(2);
+  });
+
+  it('keeps the snapshot card when the live card for it is older', () => {
+    const out = mergeCards(
+      [card('Facebook', 'React', false, '2026-11-10')],
+      [card('facebook', 'react', true, '2026-11-02')],
+    );
+    expect(out).toEqual([card('Facebook', 'React', false, '2026-11-10')]);
   });
 
   it('drops a repeated live repo', () => {
@@ -113,24 +129,61 @@ describe('loadHomeCards', () => {
     ).toEqual([]);
   });
 
-  it('skips the database when the curated set alone fills the cap', async () => {
+  it('still reads curated overrides when the curated set alone fills the cap, and keeps the cap', async () => {
     const many = Array.from({ length: HOME_CARD_CAP + 3 }, (_, i) => card('c', `r${i}`, false));
-    let liveCalled = false;
-    let backfillCalled = false;
     const out = await loadHomeCards({
       curated: async () => many,
-      live: async () => {
-        liveCalled = true;
-        return [];
-      },
-      backfill: async () => {
-        backfillCalled = true;
-        return 0;
-      },
+      live: async () => [card('l', 'extra', true)],
+      liveFor: async () => [card('c', 'r0', true, '2026-12-01')],
+      backfill: async () => 0,
     });
-    expect(liveCalled).toBe(false);
-    expect(backfillCalled).toBe(false);
     expect(out).toHaveLength(HOME_CARD_CAP);
+    expect(out[0]).toMatchObject({ name: 'r0', analysedOn: '2026-12-01', live: false });
+    expect(out.every((c) => !c.live)).toBe(true);
+  });
+
+  it('a curated override is found even when the newest-live list does not include it', async () => {
+    const out = await loadHomeCards({
+      curated,
+      live: async () => [card('b', 'two', true)],
+      liveFor: async () => [card('a', 'one', true, '2026-12-01')],
+      backfill: async () => 0,
+    });
+    expect(out.map((c) => [c.name, c.live, c.analysedOn])).toEqual([
+      ['one', false, '2026-12-01'],
+      ['two', true, '2026-11-01'],
+    ]);
+  });
+
+  it('keeps the snapshot cards when only the curated lookup fails', async () => {
+    const out = await loadHomeCards({
+      curated,
+      live: async () => [card('b', 'two', true)],
+      liveFor: async () => {
+        throw new Error('x');
+      },
+      backfill: async () => 0,
+    });
+    expect(out.map((c) => c.name)).toEqual(['one', 'two']);
+  });
+});
+
+describe('listCardsFor (real database)', () => {
+  let t: Awaited<ReturnType<typeof useTestDb>>;
+  beforeAll(async () => {
+    t = await useTestDb();
+  });
+  beforeEach(async () => {
+    await t.reset();
+    setDb(pgAdapter(t.pg));
+  });
+
+  it('returns only the cards of the named repos, ignoring case, however old', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), new Date('2025-01-01T00:00:00Z'));
+    await putCached(sampleAnalysis('Other', 'Thing'), new Date('2026-11-16T00:00:00Z'));
+    const out = await listCardsFor([{ owner: 'OCTO', name: 'repo' }]);
+    expect(out.map((c) => `${c.owner}/${c.name}`)).toEqual(['Octo/Repo']);
+    expect(await listCardsFor([])).toEqual([]);
   });
 });
 

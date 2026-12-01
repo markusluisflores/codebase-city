@@ -105,14 +105,44 @@ describe('lookup limit (before any GitHub call)', () => {
     expect(await count('d:2026-11-16')).toBe(0);
   });
 
-  it('a gallery repo costs nothing: no lookup, no analysis, no GitHub', async () => {
+  it('a curated repo with an unchanged head costs a lookup but never an analysis', async () => {
     const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
-    for (let i = 0; i < LOOKUP_LIMIT_PER_IP_HOUR + 5; i++) {
-      const res = await handleAnalyze(await post('octo/repo'), h.deps);
-      expect((await res.json()).source).toBe('gallery');
+    const res = await handleAnalyze(await post('octo/repo'), h.deps);
+    expect(await res.json()).toMatchObject({ status: 'cached', source: 'gallery' });
+    expect(await lookups()).toBe(1);
+    expect(await analyses()).toBe(0);
+    expect(await count('d:2026-11-16')).toBe(0);
+  });
+
+  it('a curated repo is refused with lookup_limit over the per-IP lookup limit, before GitHub', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    for (let i = 0; i < LOOKUP_LIMIT_PER_IP_HOUR; i++) {
+      expect((await handleAnalyze(await post('octo/repo'), h.deps)).status).toBe(200);
     }
-    expect(h.fetchFacts).not.toHaveBeenCalled();
-    expect((await t.pg.query('SELECT 1 FROM usage_counters')).rows).toHaveLength(0);
+    const before = h.fetchFacts.mock.calls.length;
+    const res = await handleAnalyze(await post('octo/repo'), h.deps);
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toBe('lookup_limit');
+    expect(h.fetchFacts.mock.calls.length).toBe(before);
+  });
+
+  it('a curated repo whose head moved is refused with analysis_limit over the per-IP analysis limit, no job', async () => {
+    const h = harness({
+      gallery: async (_o, n) => (n === 'repo' ? sampleAnalysis('Octo', 'Repo', SHA) : null),
+    });
+    for (let i = 0; i < ANALYSIS_LIMIT_PER_IP_DAY; i++) {
+      await handleAnalyze(await post(`o/r${i}`), h.deps);
+    }
+    h.fetchFacts.mockImplementation(async (o, n) =>
+      facts({ owner: o, name: n, headSha: 'b'.repeat(40) }),
+    );
+    const res = await handleAnalyze(await post('octo/repo'), h.deps);
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toBe('analysis_limit');
+    expect(h.work).toHaveLength(ANALYSIS_LIMIT_PER_IP_DAY); // nothing scheduled for the curated repo
+    expect(
+      (await t.pg.query("SELECT 1 FROM jobs WHERE owner = 'octo' AND phase <> 'failed'")).rows,
+    ).toHaveLength(0);
   });
 
   it('invalid input is refused before any counter is touched', async () => {

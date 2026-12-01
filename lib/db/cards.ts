@@ -25,6 +25,29 @@ export async function listLiveCards(limit: number): Promise<GalleryCard[]> {
 }
 
 /**
+ * The cards of the given repos' live rows, if they have one (any age, order not guaranteed). Used to
+ * let a curated repo's newer live analysis replace its snapshot card even when many other repos were
+ * analysed since. Reads the `card` column only. Throws on a database error.
+ */
+export async function listCardsFor(
+  repos: readonly { owner: string; name: string }[],
+): Promise<GalleryCard[]> {
+  if (repos.length === 0) return [];
+  const keys = repos.map((r) => `${r.owner}/${r.name}`.toLowerCase());
+  const rows = await getDb().query<{ card: unknown }>(
+    `SELECT card FROM analyses
+      WHERE schema_version = $1 AND card IS NOT NULL AND (owner || '/' || name) = ANY($2::text[])`,
+    [SCHEMA_VERSION, keys],
+  );
+  const cards: GalleryCard[] = [];
+  for (const row of rows) {
+    const card = parseCard(row.card);
+    if (card) cards.push(card);
+  }
+  return cards;
+}
+
+/**
  * Builds the card for up to `limit` of the newest rows that have none (rows analysed before the column
  * existed, or whose card write failed). Each one reads a full analysis, so the count is small and the
  * home page's revalidation interval spreads the rest over later renders. Returns how many it filled.

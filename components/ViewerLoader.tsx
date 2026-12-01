@@ -13,8 +13,8 @@ import s from './viewer.module.css';
 /** Fetches the stored analysis and shows the matching state: skeleton, viewer, not-analysed prompt, or an error with retry. */
 export function ViewerLoader({ owner, repo }: { owner: string; repo: string }) {
   const [state, reload] = useViewerState(owner, repo);
-  // The analysedAt that was on screen when a re-analysis finished: if the reload still returns it, the CDN copy is stale.
-  const [replaced, setReplaced] = useState<string | null>(null);
+  // The analysedAt that was on screen when a re-analysis finished (null for a curated snapshot, wrapped so it still counts as set): if the reload still returns it, the CDN copy is stale.
+  const [replaced, setReplaced] = useState<{ at: string | null } | null>(null);
   switch (state.kind) {
     case 'loading':
       return <LoadingSkeleton />;
@@ -51,10 +51,10 @@ export function ViewerLoader({ owner, repo }: { owner: string; repo: string }) {
           analysedAt={state.analysedAt}
           reanalyse={{
             onDone: () => {
-              setReplaced(state.analysedAt);
+              setReplaced({ at: state.analysedAt });
               reload();
             },
-            stale: replaced !== null && state.analysedAt === replaced,
+            stale: replaced !== null && state.analysedAt === replaced.at,
             onReload: reload,
           }}
         />

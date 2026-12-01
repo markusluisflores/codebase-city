@@ -53,10 +53,41 @@ describe('GET /api/analysis/:owner/:name (public viewer lookup)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('serves a gallery repo without a database read', async () => {
+  it('serves the snapshot of a curated repo when there is no live row', async () => {
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ source: 'gallery', analysedAt: null });
+  });
+
+  it('a live row newer than the curated snapshot overrides it', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo', 'c'.repeat(40)), NOW);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    const body = await res.json();
+    expect(body).toMatchObject({ source: 'live', analysedAt: NOW.toISOString() });
+    expect(body.analysis.repo.headSha).toBe('c'.repeat(40));
+  });
+
+  it('a live row older than the snapshot is ignored', async () => {
+    await putCached(
+      sampleAnalysis('Octo', 'Repo', 'c'.repeat(40)),
+      new Date('2024-01-01T00:00:00Z'),
+    );
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a row that fails validation falls back to the snapshot', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    await t.pg.query(`UPDATE analyses SET analysis = '{"broken":true}'::jsonb`);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect(res.status).toBe(200);
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a database failure falls back to the snapshot silently', async () => {
     setDb({
       query: async () => {
-        throw new Error('no database read expected');
+        throw new Error('database down');
       },
     });
     const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
