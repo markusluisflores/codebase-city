@@ -1,7 +1,7 @@
 import type { Analysis } from '@/lib/analysis/types';
 
 /**
- * Whether a stored live row replaces a curated snapshot. Two conditions, both required:
+ * Whether a stored live row replaces a curated snapshot. Three conditions, all required:
  * - the row analysed a different head than the snapshot (the same head is the same content, so the
  *   snapshot stays and a rebuilt snapshot is never shadowed by a row at its own head), and
  * - the row was analysed after the snapshot's `window.to` (the unix-second time of the repo's latest
