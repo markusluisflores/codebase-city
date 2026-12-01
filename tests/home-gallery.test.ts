@@ -12,7 +12,7 @@ import {
   type GalleryCard,
 } from '@/lib/gallery-cards';
 import { treemap2D } from '@/lib/layout/treemap';
-import { HOME_CARD_CAP, loadHomeCards, mergeCards } from '@/lib/home-gallery';
+import { HOME_RECENT_CAP, loadHomeCards, mergeCards } from '@/lib/home-gallery';
 import { pgAdapter, useTestDb } from './helpers/pgliteDb';
 import { sampleAnalysis } from './helpers/sampleAnalysis';
 
@@ -26,67 +26,74 @@ const card = (owner: string, name: string, live: boolean, on = '2026-11-01'): Ga
 });
 
 describe('mergeCards', () => {
-  it('lists curated cards first, then live cards in the order given', () => {
+  const names = (cs: GalleryCard[]) => cs.map((c) => c.name);
+
+  it('puts curated repos in Featured in the order given and other analyses in Recent as given', () => {
     const out = mergeCards(
-      [card('a', 'one', false)],
+      [card('a', 'one', false), card('a', 'zed', false)],
       [card('b', 'two', true), card('c', 'three', true)],
     );
-    expect(out.map((c) => c.name)).toEqual(['one', 'two', 'three']);
+    expect(names(out.featured)).toEqual(['one', 'zed']);
+    expect(names(out.recent)).toEqual(['two', 'three']);
   });
 
-  it('a live card for a curated repo that is the same day or newer replaces it in place, without the Live label', () => {
+  it('a live card for a curated repo that is the same day or newer replaces it in place, in Featured only', () => {
     const curated = [
       card('x', 'first', false, '2026-11-01'),
       card('Facebook', 'React', false, '2026-11-01'),
     ];
     const out = mergeCards(curated, [card('facebook', 'react', true, '2026-11-20')]);
-    expect(out.map((c) => c.name)).toEqual(['first', 'react']);
-    expect(out[1]).toMatchObject({ live: false, analysedOn: '2026-11-20' });
+    expect(names(out.featured)).toEqual(['first', 'react']);
+    expect(out.featured[1]).toMatchObject({ analysedOn: '2026-11-20' });
+    expect(out.recent).toEqual([]);
     expect(
-      mergeCards(curated, [card('facebook', 'react', true, '2026-11-01')])[1]!.analysedOn,
+      mergeCards(curated, [card('facebook', 'react', true, '2026-11-01')]).featured[1]!.analysedOn,
     ).toBe('2026-11-01');
-    expect(out).toHaveLength(2);
   });
 
-  it('keeps the snapshot card when the live card for it is older', () => {
+  it('keeps the snapshot card when the live card for it is older, and does not repeat it in Recent', () => {
     const out = mergeCards(
       [card('Facebook', 'React', false, '2026-11-10')],
       [card('facebook', 'react', true, '2026-11-02')],
     );
-    expect(out).toEqual([card('Facebook', 'React', false, '2026-11-10')]);
+    expect(out.featured).toEqual([card('Facebook', 'React', false, '2026-11-10')]);
+    expect(out.recent).toEqual([]);
   });
 
-  it('drops a repeated live repo', () => {
-    expect(mergeCards([], [card('a', 'x', true), card('A', 'X', true)])).toHaveLength(1);
+  it('drops a repeated live repo from Recent, ignoring case', () => {
+    expect(mergeCards([], [card('a', 'x', true), card('A', 'X', true)]).recent).toHaveLength(1);
   });
 
-  it('caps the total, keeping curated cards before live ones', () => {
+  it('caps Recent at HOME_RECENT_CAP without limiting Featured', () => {
     const curated = Array.from({ length: 20 }, (_, i) => card('c', `r${i}`, false));
     const live = Array.from({ length: 20 }, (_, i) => card('l', `r${i}`, true));
     const out = mergeCards(curated, live);
-    expect(out).toHaveLength(HOME_CARD_CAP);
-    expect(out.slice(0, 20).every((c) => !c.live)).toBe(true);
-    expect(mergeCards(curated, live, 5).every((c) => !c.live)).toBe(true);
+    expect(out.featured).toHaveLength(20);
+    expect(out.recent).toHaveLength(HOME_RECENT_CAP);
+    expect(names(out.recent)).toEqual(live.slice(0, HOME_RECENT_CAP).map((c) => c.name));
+    expect(mergeCards(curated, live, 5).recent).toHaveLength(5);
   });
 
-  it('is empty when both are', () => {
-    expect(mergeCards([], [])).toEqual([]);
+  it('is empty in both groups when both inputs are', () => {
+    expect(mergeCards([], [])).toEqual({ featured: [], recent: [] });
   });
 });
 
 describe('loadHomeCards', () => {
   const curated = async () => [card('a', 'one', false)];
+  const names = (cs: GalleryCard[]) => cs.map((c) => c.name);
 
-  it('merges curated and live', async () => {
+  it('splits curated and live into the two groups', async () => {
     const out = await loadHomeCards({
       curated,
       live: async () => [card('b', 'two', true)],
       backfill: async () => 0,
     });
-    expect(out.map((c) => c.live)).toEqual([false, true]);
+    expect(names(out.featured)).toEqual(['one']);
+    expect(names(out.recent)).toEqual(['two']);
   });
 
-  it('falls back to the curated gallery when the live query fails', async () => {
+  it('falls back to Featured alone when the live query fails', async () => {
     const out = await loadHomeCards({
       curated,
       live: async () => {
@@ -94,10 +101,10 @@ describe('loadHomeCards', () => {
       },
       backfill: async () => 0,
     });
-    expect(out).toEqual([card('a', 'one', false)]);
+    expect(out).toEqual({ featured: [card('a', 'one', false)], recent: [] });
   });
 
-  it('still lists live cards when the backfill fails', async () => {
+  it('still lists Recent when the backfill fails', async () => {
     const out = await loadHomeCards({
       curated,
       live: async () => [card('b', 'two', true)],
@@ -105,15 +112,18 @@ describe('loadHomeCards', () => {
         throw new Error('x');
       },
     });
-    expect(out).toHaveLength(2);
+    expect(out.recent).toHaveLength(1);
   });
 
-  it('shows the curated gallery with no DATABASE_URL (the real, unmocked database layer)', async () => {
+  it('shows Featured alone with no DATABASE_URL (the real, unmocked database layer)', async () => {
     setDb(null);
     const saved = process.env.DATABASE_URL;
     delete process.env.DATABASE_URL;
     try {
-      expect(await loadHomeCards({ curated })).toEqual([card('a', 'one', false)]);
+      expect(await loadHomeCards({ curated })).toEqual({
+        featured: [card('a', 'one', false)],
+        recent: [],
+      });
     } finally {
       if (saved !== undefined) process.env.DATABASE_URL = saved;
     }
@@ -126,20 +136,37 @@ describe('loadHomeCards', () => {
         live: async () => [],
         backfill: async () => 0,
       }),
-    ).toEqual([]);
+    ).toEqual({ featured: [], recent: [] });
   });
 
-  it('still reads curated overrides when the curated set alone fills the cap, and keeps the cap', async () => {
-    const many = Array.from({ length: HOME_CARD_CAP + 3 }, (_, i) => card('c', `r${i}`, false));
+  it('fills Recent to its cap even when curated repos are among the newest rows', async () => {
+    const curatedCards = [card('a', 'one', false), card('a', 'two', false)];
+    // Newest first: the two curated repos, then plenty of others. A fetch of only the cap would leave Recent short.
+    const newest = [
+      card('a', 'one', true, '2026-12-02'),
+      card('a', 'two', true, '2026-12-02'),
+      ...Array.from({ length: HOME_RECENT_CAP + 5 }, (_, i) => card('v', 'r' + i, true)),
+    ];
     const out = await loadHomeCards({
-      curated: async () => many,
-      live: async () => [card('l', 'extra', true)],
-      liveFor: async () => [card('c', 'r0', true, '2026-12-01')],
+      curated: async () => curatedCards,
+      live: async (limit) => newest.slice(0, limit),
       backfill: async () => 0,
     });
-    expect(out).toHaveLength(HOME_CARD_CAP);
-    expect(out[0]).toMatchObject({ name: 'r0', analysedOn: '2026-12-01', live: false });
-    expect(out.every((c) => !c.live)).toBe(true);
+    expect(out.recent).toHaveLength(HOME_RECENT_CAP);
+    expect(out.recent.every((c) => c.owner === 'v')).toBe(true);
+  });
+
+  it('a curated repo newer live analysis stays in Featured with the newer data and is not in Recent', async () => {
+    const out = await loadHomeCards({
+      curated,
+      live: async () => [card('A', 'ONE', true, '2026-12-01'), card('b', 'two', true)],
+      liveFor: async () => [card('a', 'one', true, '2026-12-01')],
+      backfill: async () => 0,
+    });
+    expect(out.featured.map((c) => [c.name.toLowerCase(), c.analysedOn])).toEqual([
+      ['one', '2026-12-01'],
+    ]);
+    expect(names(out.recent)).toEqual(['two']);
   });
 
   it('a curated override is found even when the newest-live list does not include it', async () => {
@@ -149,10 +176,8 @@ describe('loadHomeCards', () => {
       liveFor: async () => [card('a', 'one', true, '2026-12-01')],
       backfill: async () => 0,
     });
-    expect(out.map((c) => [c.name, c.live, c.analysedOn])).toEqual([
-      ['one', false, '2026-12-01'],
-      ['two', true, '2026-11-01'],
-    ]);
+    expect(out.featured.map((c) => [c.name, c.analysedOn])).toEqual([['one', '2026-12-01']]);
+    expect(names(out.recent)).toEqual(['two']);
   });
 
   it('keeps the snapshot cards when only the curated lookup fails', async () => {
@@ -164,7 +189,8 @@ describe('loadHomeCards', () => {
       },
       backfill: async () => 0,
     });
-    expect(out.map((c) => c.name)).toEqual(['one', 'two']);
+    expect(names(out.featured)).toEqual(['one']);
+    expect(names(out.recent)).toEqual(['two']);
   });
 });
 

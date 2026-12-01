@@ -1,15 +1,16 @@
 import { AnalyseGate } from '@/components/AnalyseGate';
-import { GalleryGrid } from '@/components/GalleryGrid';
+import { HomeGallery } from '@/components/HomeGallery';
 import s from '@/components/gallery.module.css';
 import { loadHomeCards } from '@/lib/home-gallery';
 
-// Curated cards come from committed JSON, live ones from Postgres. The page is regenerated at most once a
+// Featured (curated) cards come from committed JSON, a newer live analysis of the same repo replacing its
+// snapshot; Recently analysed cards come from Postgres. The page is regenerated at most once a
 // minute (the CDN serves it in between), so a repo analysed live shows up within about a minute without a
-// database read per visit. With no database the page is the curated gallery alone.
+// database read per visit. With no database the page is the Featured group alone.
 export const revalidate = 60;
 
 export default async function Home() {
-  const cards = await loadHomeCards();
+  const { featured, recent } = await loadHomeCards();
   return (
     <main id="main" tabIndex={-1} className={s.page}>
       <section className={s.hero}>
@@ -19,12 +20,7 @@ export default async function Home() {
         <p>See any repo as a city. Find the files to read first.</p>
         <AnalyseGate />
       </section>
-      <section aria-labelledby="gallery-heading">
-        <h2 id="gallery-heading" className={s.heading}>
-          Gallery
-        </h2>
-        <GalleryGrid cards={cards} />
-      </section>
+      <HomeGallery featured={featured} recent={recent} />
     </main>
   );
 }
