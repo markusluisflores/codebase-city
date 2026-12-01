@@ -6,6 +6,7 @@ import * as viewerRoute from '@/app/api/analysis/[owner]/[name]/route';
 import { CURATED_READ_TIMEOUT_MS, handleViewer, VIEWER_CACHE } from '@/lib/api/viewer';
 import type { Analysis } from '@/lib/analysis/types';
 import { putCached } from '@/lib/db/cache';
+import { createOrReuseJob, setJobPhase } from '@/lib/db/jobs';
 import { setDb } from '@/lib/db/client';
 import { readGallery } from '@/lib/gallery';
 import { pgAdapter, useTestDb } from '../helpers/pgliteDb';
@@ -273,6 +274,19 @@ describe('GET /api/analysis/:owner/:name?v=<job id> (versioned reload)', () => {
     expect(res.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=86400');
     expect(jobDone).not.toHaveBeenCalled();
     expect(gallery).not.toHaveBeenCalled();
+  });
+
+  it('uses the real jobs table by default: a finished job of the repo verifies, others redirect', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    const { id } = await createOrReuseJob('octo', 'repo', NOW);
+    const get = (v: string) =>
+      viewerRoute.GET(new Request(url(`?v=${v}`)), {
+        params: Promise.resolve({ owner: 'octo', name: 'repo' }),
+      });
+    expect((await get(id)).status).toBe(308); // still queued
+    await setJobPhase(id, 'done');
+    expect((await get(id)).status).toBe(200);
+    expect((await get(JOB)).status).toBe(308); // unknown job
   });
 
   it('a verified version on a not-analysed repo is still an uncached 404', async () => {

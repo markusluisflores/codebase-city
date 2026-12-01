@@ -395,6 +395,18 @@ describe('ViewerLoader', () => {
     expect(analysisUrls).toEqual(['/api/analysis/octo/repo', `/api/analysis/octo/repo?v=${JOB}`]);
   });
 
+  it('Try again after an error with no finished job asks for the bare URL, never ?v=', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.startsWith('/api/analysis/')) urls.push(url);
+      return Promise.reject(new Error('offline'));
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(urls.length).toBeGreaterThanOrEqual(2));
+    expect(urls.every((u) => u === '/api/analysis/octo/repo')).toBe(true);
+  });
+
   it('offers the prefilled analyse form on a not-analysed repo when already unlocked', async () => {
     vi.stubGlobal('fetch', notFoundFetch(true));
     render(<ViewerLoader owner="octo" repo="repo" />);
