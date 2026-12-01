@@ -24,7 +24,7 @@ export interface GalleryCard {
   language: string | null;
   /** `yyyy-mm-dd`: the end of the analysed window for a curated card, the (UTC) analysis day for a live one. */
   analysedOn: string;
-  /** True for a repo a visitor analysed live; false for a curated gallery repo. */
+  /** True for a card built from a live analysis (stored data). The home page does not use it: grouping is by curated list, not this flag. */
   live: boolean;
   rects: ThumbRect[];
 }

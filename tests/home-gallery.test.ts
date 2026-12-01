@@ -139,17 +139,21 @@ describe('loadHomeCards', () => {
     ).toEqual({ featured: [], recent: [] });
   });
 
-  it('asks for enough newest rows that curated repos among them cannot crowd Recent below its cap', async () => {
-    const requested: number[] = [];
-    await loadHomeCards({
-      curated: async () => [card('a', 'one', false), card('a', 'two', false)],
-      live: async (limit) => {
-        requested.push(limit);
-        return [];
-      },
+  it('fills Recent to its cap even when curated repos are among the newest rows', async () => {
+    const curatedCards = [card('a', 'one', false), card('a', 'two', false)];
+    // Newest first: the two curated repos, then plenty of others. A fetch of only the cap would leave Recent short.
+    const newest = [
+      card('a', 'one', true, '2026-12-02'),
+      card('a', 'two', true, '2026-12-02'),
+      ...Array.from({ length: HOME_RECENT_CAP + 5 }, (_, i) => card('v', 'r' + i, true)),
+    ];
+    const out = await loadHomeCards({
+      curated: async () => curatedCards,
+      live: async (limit) => newest.slice(0, limit),
       backfill: async () => 0,
     });
-    expect(requested[0]).toBeGreaterThanOrEqual(HOME_RECENT_CAP + 2);
+    expect(out.recent).toHaveLength(HOME_RECENT_CAP);
+    expect(out.recent.every((c) => c.owner === 'v')).toBe(true);
   });
 
   it('a curated repo newer live analysis stays in Featured with the newer data and is not in Recent', async () => {
