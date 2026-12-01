@@ -69,7 +69,8 @@ export async function handleViewer(
   // instead of the 5-minute-old CDN copy. The id must be a UUID of a finished job of THIS repo (a small
   // indexed read, no analysis read), so the distinct URLs that can ever be served an analysis are bounded
   // by real, quota-limited analyses, not by what a caller can type. A well-formed random UUID still costs
-  // one indexed `jobs` read and a cached 308 (the same cost as `/api/jobs/:id`), never an analysis read.
+  // one function call, one indexed `jobs` read and a 60 s cached 308 per distinct URL (public and
+  // unauthenticated, unlike `/api/jobs/:id`; before this a junk query cost no read), never an analysis read.
   // The body never depends on it.
   if (requestUrl !== undefined) {
     const canonical = `/api/analysis/${owner.toLowerCase()}/${name.toLowerCase()}`;
