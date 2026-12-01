@@ -31,6 +31,10 @@
   color: var(--muted);
 }
 
+.group + .group {
+  margin-top: 40px;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -85,19 +89,4 @@
   border: 1px dashed var(--border);
   border-radius: 10px;
   color: var(--muted);
-}
-
-.live {
-  margin-left: 8px;
-  padding: 1px 6px;
-  font:
-    500 11px var(--font-sans, system-ui),
-    system-ui,
-    sans-serif;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  vertical-align: 1px;
 }
