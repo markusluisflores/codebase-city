@@ -1,11 +1,21 @@
 import type { Analysis } from '@/lib/analysis/types';
 
 /**
- * Whether a stored live row replaces a curated snapshot. The snapshot's `window.to` (unix seconds) is
- * when it was built; a live row analysed after that is newer. An older or equal row loses, so a rebuilt
- * snapshot always beats a stale row and a live result never replaces a snapshot it does not postdate.
+ * Whether a stored live row replaces a curated snapshot. Two conditions, both required:
+ * - the row analysed a different head than the snapshot (the same head is the same content, so the
+ *   snapshot stays and a rebuilt snapshot is never shadowed by a row at its own head), and
+ * - the row was analysed after the snapshot's `window.to`, which is the unix-second time of the repo's
+ *   latest commit in the window, not a build time. A row analysed before that cannot postdate the
+ *   snapshot's head, so a stale row never shadows a snapshot rebuilt at a later head.
  */
-export function liveIsNewer(snapshot: Analysis, row: { analysedAt: Date }): boolean {
+export function liveIsNewer(
+  snapshot: Analysis,
+  row: { analysis: Pick<Analysis, 'repo'>; analysedAt: Date },
+): boolean {
   const at = row.analysedAt.getTime();
-  return Number.isFinite(at) && at > snapshot.window.to * 1000;
+  return (
+    Number.isFinite(at) &&
+    row.analysis.repo.headSha !== snapshot.repo.headSha &&
+    at > snapshot.window.to * 1000
+  );
 }

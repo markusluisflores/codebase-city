@@ -67,6 +67,12 @@ describe('GET /api/analysis/:owner/:name (public viewer lookup)', () => {
     expect(body.analysis.repo.headSha).toBe('c'.repeat(40));
   });
 
+  it('a live row at the snapshot head is ignored (same content: the snapshot stays)', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
   it('a live row older than the snapshot is ignored', async () => {
     await putCached(
       sampleAnalysis('Octo', 'Repo', 'c'.repeat(40)),
