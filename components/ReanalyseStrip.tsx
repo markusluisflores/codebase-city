@@ -11,15 +11,14 @@ import s from './states.module.css';
 import v from './viewer.module.css';
 
 /**
- * "Check for new commits" for a live analysis, under the viewer's top bar. Only for an unlocked visitor
- * and only for a live analysis (gallery snapshots refresh when the site is rebuilt). It posts the same
+ * "Check for new commits", under the viewer's top bar, for live analyses and curated snapshots alike.
+ * Only for an unlocked visitor. It posts the same
  * `/api/analyze` as the first analysis: the server answers "cached" (free) when the head has not moved
  * and starts a job when it has, so the cost note is shown before anything runs. The old city stays on
  * screen while the job runs; `onDone` reloads the data when it finishes.
  */
 export function ReanalyseStrip({
   repo,
-  source,
   analysedAt,
   headSha,
   onDone,
@@ -28,7 +27,6 @@ export function ReanalyseStrip({
 }: {
   /** `owner/name` of the analysis on screen. */
   repo: string;
-  source: 'gallery' | 'live';
   analysedAt: string | null;
   headSha: string;
   /** Reloads the viewer's data (the job finished). */
@@ -49,7 +47,7 @@ export function ReanalyseStrip({
 
   const active = step.kind !== 'idle';
   const canCheck = session.state === 'unlocked' || active;
-  if (source !== 'live' || !(canCheck || stale)) return null;
+  if (!(canCheck || stale)) return null;
   const busy = step.kind === 'starting' || step.kind === 'running' || step.kind === 'done';
 
   const upToDate =

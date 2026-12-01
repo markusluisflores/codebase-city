@@ -3,6 +3,7 @@ import { after } from 'next/server';
 import { SCHEMA_VERSION } from '@/lib/analysis/schema';
 import type { Analysis } from '@/lib/analysis/types';
 import { CAPS } from '@/lib/caps';
+import { liveIsNewer } from '@/lib/curated';
 import { getCached, putCached } from '@/lib/db/cache';
 import { createOrReuseJob, getJob, markSandboxStarted, setJobPhase } from '@/lib/db/jobs';
 import { isErrorCode, type ErrorCode } from '@/lib/errors';
@@ -54,8 +55,9 @@ async function readRepoInput(req: Request): Promise<{ owner: string; name: strin
 }
 
 /**
- * POST /api/analyze (spec section 6). Order: session, content type and body, gallery, lookup limit (per
- * IP and global, taken before anything is spent), GitHub facts, cache hit on the same head SHA, caps,
+ * POST /api/analyze (spec section 6). Order: session, content type and body, gallery snapshot (read only
+ * to know the repo is curated), lookup limit (per IP and global, taken before anything is spent), GitHub
+ * facts, cache hit on the same head SHA (the newest of snapshot and live row), caps,
  * job create-or-reuse (which reserves the per-IP and global quota only for a new job), then the long
  * work in the background. Every failure is a fixed code; the limit codes carry a `Retry-After`.
  */
@@ -67,18 +69,9 @@ export async function handleAnalyze(req: Request, deps: AnalyzeDeps = {}): Promi
   if (parsed instanceof Response) return parsed;
   const now = deps.now ?? (() => new Date());
 
-  // The static gallery is a cache hit: no GitHub call, no quota, no Sandbox.
-  const hit = await (deps.gallery ?? readGallery)(parsed.owner, parsed.name);
-  if (hit) {
-    return apiJson({
-      status: 'cached',
-      source: 'gallery',
-      owner: hit.repo.owner,
-      name: hit.repo.name,
-      headSha: hit.repo.headSha,
-      analysedAt: null,
-    });
-  }
+  // A curated repo has a static snapshot with its head SHA. It no longer short-circuits: the head check
+  // below (3 GitHub lookups, under the same lookup limits) decides between "cached" and a new job.
+  const snapshot = await (deps.gallery ?? readGallery)(parsed.owner, parsed.name);
 
   // Limits key on the hashed client IP: the session cookie is a timestamp anyone with the password can
   // mint again, so it cannot identify a holder. A throw denies (fail closed) before GitHub is called.
@@ -105,8 +98,17 @@ export async function handleAnalyze(req: Request, deps: AnalyzeDeps = {}): Promi
   let jobId: string;
   let analysesLeft: number | undefined;
   try {
-    const cached = await getCached(facts.owner, facts.name, SCHEMA_VERSION);
-    if (cached && cached.analysis.repo.headSha === facts.headSha) {
+    // For a curated repo a database read failure is not fatal here: the snapshot can still answer
+    // "unchanged". If the head moved, creating the job needs the database and fails as usual.
+    let cached: Awaited<ReturnType<typeof getCached>> = null;
+    try {
+      cached = await getCached(facts.owner, facts.name, SCHEMA_VERSION);
+    } catch (e) {
+      if (!snapshot) throw e;
+    }
+    // The newest stored analysis is the baseline: a live row newer than the snapshot, else the snapshot.
+    const liveWins = cached !== null && (!snapshot || liveIsNewer(snapshot, cached));
+    if (cached && liveWins && cached.analysis.repo.headSha === facts.headSha) {
       return apiJson({
         status: 'cached',
         source: 'live',
@@ -114,6 +116,16 @@ export async function handleAnalyze(req: Request, deps: AnalyzeDeps = {}): Promi
         name: cached.analysis.repo.name,
         headSha: cached.analysis.repo.headSha,
         analysedAt: cached.analysedAt.toISOString(),
+      });
+    }
+    if (snapshot && !liveWins && snapshot.repo.headSha === facts.headSha) {
+      return apiJson({
+        status: 'cached',
+        source: 'gallery',
+        owner: snapshot.repo.owner,
+        name: snapshot.repo.name,
+        headSha: snapshot.repo.headSha,
+        analysedAt: null,
       });
     }
 

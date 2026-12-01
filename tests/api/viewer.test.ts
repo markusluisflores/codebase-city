@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as viewerRoute from '@/app/api/analysis/[owner]/[name]/route';
-import { handleViewer, VIEWER_CACHE } from '@/lib/api/viewer';
+import { CURATED_READ_TIMEOUT_MS, handleViewer, VIEWER_CACHE } from '@/lib/api/viewer';
 import type { Analysis } from '@/lib/analysis/types';
 import { putCached } from '@/lib/db/cache';
 import { setDb } from '@/lib/db/client';
@@ -53,10 +53,68 @@ describe('GET /api/analysis/:owner/:name (public viewer lookup)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('serves a gallery repo without a database read', async () => {
+  it('serves the snapshot of a curated repo when there is no live row', async () => {
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ source: 'gallery', analysedAt: null });
+  });
+
+  it('a live row newer than the curated snapshot overrides it', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo', 'c'.repeat(40)), NOW);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    const body = await res.json();
+    expect(body).toMatchObject({ source: 'live', analysedAt: NOW.toISOString() });
+    expect(body.analysis.repo.headSha).toBe('c'.repeat(40));
+  });
+
+  it('a live row at the snapshot head is ignored (same content: the snapshot stays)', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a row at an older head, analysed after the snapshot window.to, does not shadow a rebuilt snapshot', async () => {
+    const old = sampleAnalysis('Octo', 'Repo', 'd'.repeat(40));
+    old.window = { ...old.window, to: 1_700_000_000 }; // an older head: earlier human-commit time
+    await putCached(old, NOW); // analysed after the snapshot's window.to (1_710_000_000)
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a slow database read falls back to the snapshot after the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      setDb({ query: () => new Promise(() => undefined) });
+      const pending = handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+      await vi.advanceTimersByTimeAsync(CURATED_READ_TIMEOUT_MS + 10);
+      const res = await pending;
+      expect((await res.json()).source).toBe('gallery');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a live row older than the snapshot is ignored', async () => {
+    await putCached(
+      sampleAnalysis('Octo', 'Repo', 'c'.repeat(40)),
+      new Date('2024-01-01T00:00:00Z'),
+    );
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a row that fails validation falls back to the snapshot', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    await t.pg.query(`UPDATE analyses SET analysis = '{"broken":true}'::jsonb`);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect(res.status).toBe(200);
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a database failure falls back to the snapshot silently', async () => {
     setDb({
       query: async () => {
-        throw new Error('no database read expected');
+        throw new Error('database down');
       },
     });
     const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });

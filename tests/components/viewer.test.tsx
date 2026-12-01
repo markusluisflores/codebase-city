@@ -276,6 +276,53 @@ describe('ViewerLoader', () => {
     expect(screen.queryByText(/may show the previous one/i)).toBeNull();
   });
 
+  const curatedFetch =
+    (unlocked: boolean, replaced: () => boolean = () => false) =>
+    (url: string) =>
+      Promise.resolve(
+        url === '/api/session'
+          ? Response.json(
+              unlocked
+                ? { unlocked: true, expiresAt: '2026-12-02T09:00:00.000Z' }
+                : { unlocked: false },
+            )
+          : replaced()
+            ? Response.json({ source: 'live', analysedAt: '2026-12-05T10:00:00.000Z', analysis })
+            : Response.json({ source: 'gallery', analysedAt: null, analysis }),
+      );
+
+  it('shows "Check for new commits" to an unlocked visitor on a curated snapshot, and not to a locked one', async () => {
+    vi.stubGlobal('fetch', curatedFetch(true));
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Check for new commits' })).toBeTruthy(),
+    );
+    cleanup();
+    vi.stubGlobal('fetch', curatedFetch(false));
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await waitFor(() => expect(screen.getByTestId('city')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Check for new commits' })).toBeNull();
+  });
+
+  it('a curated snapshot: stale note when the reload still returns the snapshot, none once the live result arrives', async () => {
+    const JOB = '11111111-1111-4111-8111-111111111111';
+    let done = false;
+    const base = curatedFetch(true, () => done);
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url === '/api/analyze') return Promise.resolve(Response.json({ status: 'job', id: JOB }));
+      if (url === `/api/jobs/${JOB}`)
+        return Promise.resolve(Response.json({ phase: 'done', errorCode: null, message: null }));
+      return base(url);
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for new commits' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check and re-analyse' }));
+    await waitFor(() => expect(screen.getByText(/may show the previous one/i)).toBeTruthy());
+    done = true; // the CDN copy has expired: Reload now returns the live row
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(screen.queryByText(/may show the previous one/i)).toBeNull());
+  });
+
   const notFoundFetch = (unlocked: boolean) => (url: string) =>
     Promise.resolve(
       url === '/api/session'
