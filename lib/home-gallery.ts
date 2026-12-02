@@ -1,5 +1,6 @@
-import { backfillCards, listCardsFor, listLiveCards } from '@/lib/db/cards';
-import { listGalleryCards } from '@/lib/gallery';
+import { liveIsNewer } from '@/lib/curated';
+import { backfillCards, listLiveCards, listOverridesFor, type LiveOverride } from '@/lib/db/cards';
+import { listGalleryEntries, type CuratedEntry } from '@/lib/gallery';
 import type { GalleryCard } from '@/lib/gallery-cards';
 
 /**
@@ -22,32 +23,32 @@ export interface HomeGroups {
 }
 
 /**
- * Splits cards into the two groups. Featured is the curated list in the order given; a live card for a
- * curated repo whose `analysedOn` is the same day or later replaces the snapshot card in its place (day
- * granularity: the cards carry only a day, so on the snapshot's own day the live card wins; the viewer
- * compares exact times). Recent is the live cards (as given, newest first) for repos that are not
- * curated, one per repo, at most `recentCap`. Case is ignored, so a live row for a curated repo never
- * appears in Recent. The `live` field on a card is stored data and plays no part in grouping or display.
+ * Splits cards into the two groups. Featured is the curated list in the order given, each repo with its
+ * newest data: a live row for it replaces the snapshot card in its place when `liveIsNewer` says the
+ * viewer would show that row instead (a different head, analysed after the snapshot was built, not an
+ * older window), so the home card and the viewer pick the same winner; of several such rows the latest
+ * `analysedAt` wins. Recent is `live` (as given, newest first) for repos that are not curated, one per
+ * repo, at most `recentCap`. Case is ignored, so a live row for a curated repo never appears in Recent.
+ * The `live` field on a card is stored data and plays no part in grouping or display.
  */
 export function mergeCards(
-  curated: readonly GalleryCard[],
+  curated: readonly CuratedEntry[],
   live: readonly GalleryCard[],
+  overrides: readonly LiveOverride[] = [],
   recentCap: number = HOME_RECENT_CAP,
 ): HomeGroups {
-  const liveByKey = new Map<string, GalleryCard>();
-  for (const c of live) {
-    const k = key(c);
-    const prev = liveByKey.get(k);
-    if (!prev || c.analysedOn > prev.analysedOn) liveByKey.set(k, c);
-  }
   const featured: GalleryCard[] = [];
   const curatedKeys = new Set<string>();
-  for (const c of curated) {
-    const k = key(c);
+  for (const entry of curated) {
+    const k = key(entry.card);
     if (curatedKeys.has(k)) continue;
     curatedKeys.add(k);
-    const l = liveByKey.get(k);
-    featured.push(l && l.analysedOn >= c.analysedOn ? l : c);
+    let winner: LiveOverride | undefined;
+    for (const o of overrides) {
+      if (key(o.card) !== k || !liveIsNewer(entry.snapshot, o.row)) continue;
+      if (!winner || o.row.analysedAt > winner.row.analysedAt) winner = o;
+    }
+    featured.push(winner ? winner.card : entry.card);
   }
   const recent: GalleryCard[] = [];
   const seen = new Set<string>();
@@ -62,10 +63,10 @@ export function mergeCards(
 }
 
 export interface HomeDeps {
-  curated?: () => Promise<GalleryCard[]>;
+  curated?: () => Promise<CuratedEntry[]>;
   live?: (limit: number) => Promise<GalleryCard[]>;
-  /** Live cards of the given curated repos, wherever they rank by age. */
-  liveFor?: (repos: readonly { owner: string; name: string }[]) => Promise<GalleryCard[]>;
+  /** Live rows of the given curated repos, wherever they rank by age. */
+  liveFor?: (repos: readonly { owner: string; name: string }[]) => Promise<LiveOverride[]>;
   backfill?: (limit: number) => Promise<number>;
 }
 
@@ -74,22 +75,27 @@ export interface HomeDeps {
  * unmigrated table or any database error the page shows Featured alone (Recent empty), with no error.
  */
 export async function loadHomeCards(deps: HomeDeps = {}): Promise<HomeGroups> {
-  const curated = await (deps.curated ?? listGalleryCards)();
+  const curated = await (deps.curated ?? listGalleryEntries)();
   let live: GalleryCard[] = [];
+  let overrides: LiveOverride[] = [];
   try {
     // Cards for older rows are built first so a freshly migrated database shows them on this render.
     await (deps.backfill ?? backfillCards)(BACKFILL_PER_RENDER).catch(() => 0);
-    // The newest live cards, plus the curated repos' own live cards, which a newer live analysis uses
-    // to replace the snapshot card. Fetch the cap plus the curated count: curated repos among the newest
-    // are dropped after, and must not leave Recent short.
-    const [newest, overrides] = await Promise.all([
+    // The newest live cards for Recent, fetched as the cap plus the curated count: curated repos among
+    // the newest are dropped after, and must not leave Recent short. The curated repos' own live rows,
+    // wherever they rank by age, are fetched separately for Featured.
+    const [newest, own] = await Promise.all([
       (deps.live ?? listLiveCards)(HOME_RECENT_CAP + curated.length),
       // Independent of the newest list: its failure only leaves the snapshot cards in place.
-      (deps.liveFor ?? listCardsFor)(curated).catch((): GalleryCard[] => []),
+      (deps.liveFor ?? listOverridesFor)(curated.map((e) => e.card)).catch(
+        (): LiveOverride[] => [],
+      ),
     ]);
-    live = [...newest, ...overrides];
+    live = newest;
+    overrides = own;
   } catch {
     live = [];
+    overrides = [];
   }
-  return mergeCards(curated, live);
+  return mergeCards(curated, live, overrides);
 }

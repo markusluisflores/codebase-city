@@ -1,7 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setDb } from '@/lib/db/client';
-import { backfillCards, listCardsFor, listLiveCards } from '@/lib/db/cards';
-import { putCached, putCard } from '@/lib/db/cache';
+import { backfillCards, listLiveCards, listOverridesFor, type LiveOverride } from '@/lib/db/cards';
+import { getCached, putCached, putCard } from '@/lib/db/cache';
+import { liveIsNewer } from '@/lib/curated';
+import type { CuratedEntry } from '@/lib/gallery';
 import { SCHEMA_VERSION } from '@/lib/analysis/schema';
 import {
   THUMB_H,
@@ -25,39 +27,90 @@ const card = (owner: string, name: string, live: boolean, on = '2026-11-01'): Ga
   rects: [],
 });
 
+const HEAD_A = 'a'.repeat(40);
+const HEAD_B = 'b'.repeat(40);
+const WINDOW_TO = 1_710_000_000; // 2024-03-09, the sample analysis's window.to
+
+/** A curated entry: its snapshot card (dated like galleryCard does) and the stamp `liveIsNewer` reads. */
+const entry = (
+  owner: string,
+  name: string,
+  on = '2026-11-01',
+  snap: { headSha?: string; to?: number; builtAt?: string } = {},
+): CuratedEntry => ({
+  card: card(owner, name, false, on),
+  snapshot: {
+    repo: { headSha: snap.headSha ?? HEAD_A },
+    window: { to: snap.to ?? WINDOW_TO },
+    builtAt: snap.builtAt,
+  },
+});
+
+/** A stored live row for a curated repo; by default newer than any snapshot, at another head. */
+const over = (
+  owner: string,
+  name: string,
+  on: string,
+  row: { headSha?: string; to?: number; at?: string } = {},
+): LiveOverride => ({
+  card: card(owner, name, true, on),
+  row: {
+    analysis: { repo: { headSha: row.headSha ?? HEAD_B }, window: { to: row.to ?? WINDOW_TO } },
+    analysedAt: new Date(row.at ?? `${on}T12:00:00Z`),
+  },
+});
+
 describe('mergeCards', () => {
   const names = (cs: GalleryCard[]) => cs.map((c) => c.name);
 
   it('puts curated repos in Featured in the order given and other analyses in Recent as given', () => {
     const out = mergeCards(
-      [card('a', 'one', false), card('a', 'zed', false)],
+      [entry('a', 'one'), entry('a', 'zed')],
       [card('b', 'two', true), card('c', 'three', true)],
     );
     expect(names(out.featured)).toEqual(['one', 'zed']);
     expect(names(out.recent)).toEqual(['two', 'three']);
   });
 
-  it('a live card for a curated repo that is the same day or newer replaces it in place, in Featured only', () => {
+  it('a newer live row for a curated repo replaces its card in place, in Featured only', () => {
     const curated = [
-      card('x', 'first', false, '2026-11-01'),
-      card('Facebook', 'React', false, '2026-11-01'),
+      entry('x', 'first'),
+      entry('Facebook', 'React', '2026-11-01', { builtAt: '2026-11-01T00:00:00Z' }),
     ];
-    const out = mergeCards(curated, [card('facebook', 'react', true, '2026-11-20')]);
+    const newer = over('facebook', 'react', '2026-11-20');
+    const out = mergeCards(curated, [newer.card], [newer]);
     expect(names(out.featured)).toEqual(['first', 'react']);
     expect(out.featured[1]).toMatchObject({ analysedOn: '2026-11-20' });
     expect(out.recent).toEqual([]);
-    expect(
-      mergeCards(curated, [card('facebook', 'react', true, '2026-11-01')]).featured[1]!.analysedOn,
-    ).toBe('2026-11-01');
   });
 
-  it('keeps the snapshot card when the live card for it is older, and does not repeat it in Recent', () => {
-    const out = mergeCards(
-      [card('Facebook', 'React', false, '2026-11-10')],
-      [card('facebook', 'react', true, '2026-11-02')],
-    );
-    expect(out.featured).toEqual([card('Facebook', 'React', false, '2026-11-10')]);
+  it('keeps the snapshot card when the live row is not newer, and does not repeat it in Recent', () => {
+    const snap = entry('Facebook', 'React', '2026-11-10', { builtAt: '2026-11-10T00:00:00Z' });
+    const stale = over('facebook', 'react', '2026-11-02');
+    const out = mergeCards([snap], [stale.card], [stale]);
+    expect(out.featured).toEqual([snap.card]);
     expect(out.recent).toEqual([]);
+  });
+
+  it('of several newer live rows for one curated repo the latest analysedAt wins', () => {
+    const snap = entry('a', 'one', '2026-11-01', { builtAt: '2026-11-01T00:00:00Z' });
+    const out = mergeCards(
+      [snap],
+      [],
+      [
+        over('a', 'one', '2026-11-05'),
+        over('A', 'ONE', '2026-11-09'),
+        over('a', 'one', '2026-11-07'),
+      ],
+    );
+    expect(out.featured[0]!.analysedOn).toBe('2026-11-09');
+  });
+
+  it('a live row for another repo never replaces a curated card', () => {
+    const snap = entry('a', 'one');
+    expect(mergeCards([snap], [], [over('a', 'other', '2026-12-01')]).featured).toEqual([
+      snap.card,
+    ]);
   });
 
   it('drops a repeated live repo from Recent, ignoring case', () => {
@@ -65,13 +118,13 @@ describe('mergeCards', () => {
   });
 
   it('caps Recent at HOME_RECENT_CAP without limiting Featured', () => {
-    const curated = Array.from({ length: 20 }, (_, i) => card('c', `r${i}`, false));
+    const curated = Array.from({ length: 20 }, (_, i) => entry('c', `r${i}`));
     const live = Array.from({ length: 20 }, (_, i) => card('l', `r${i}`, true));
     const out = mergeCards(curated, live);
     expect(out.featured).toHaveLength(20);
     expect(out.recent).toHaveLength(HOME_RECENT_CAP);
     expect(names(out.recent)).toEqual(live.slice(0, HOME_RECENT_CAP).map((c) => c.name));
-    expect(mergeCards(curated, live, 5).recent).toHaveLength(5);
+    expect(mergeCards(curated, live, [], 5).recent).toHaveLength(5);
   });
 
   it('is empty in both groups when both inputs are', () => {
@@ -80,8 +133,11 @@ describe('mergeCards', () => {
 });
 
 describe('loadHomeCards', () => {
-  const curated = async () => [card('a', 'one', false)];
+  const curated = async () => [
+    entry('a', 'one', '2026-11-01', { builtAt: '2026-11-01T00:00:00Z' }),
+  ];
   const names = (cs: GalleryCard[]) => cs.map((c) => c.name);
+  const oneCard = entry('a', 'one', '2026-11-01', { builtAt: '2026-11-01T00:00:00Z' }).card;
 
   it('splits curated and live into the two groups', async () => {
     const out = await loadHomeCards({
@@ -101,7 +157,7 @@ describe('loadHomeCards', () => {
       },
       backfill: async () => 0,
     });
-    expect(out).toEqual({ featured: [card('a', 'one', false)], recent: [] });
+    expect(out).toEqual({ featured: [oneCard], recent: [] });
   });
 
   it('still lists Recent when the backfill fails', async () => {
@@ -120,10 +176,7 @@ describe('loadHomeCards', () => {
     const saved = process.env.DATABASE_URL;
     delete process.env.DATABASE_URL;
     try {
-      expect(await loadHomeCards({ curated })).toEqual({
-        featured: [card('a', 'one', false)],
-        recent: [],
-      });
+      expect(await loadHomeCards({ curated })).toEqual({ featured: [oneCard], recent: [] });
     } finally {
       if (saved !== undefined) process.env.DATABASE_URL = saved;
     }
@@ -140,7 +193,7 @@ describe('loadHomeCards', () => {
   });
 
   it('fills Recent to its cap even when curated repos are among the newest rows', async () => {
-    const curatedCards = [card('a', 'one', false), card('a', 'two', false)];
+    const curatedEntries = [entry('a', 'one'), entry('a', 'two')];
     // Newest first: the two curated repos, then plenty of others. A fetch of only the cap would leave Recent short.
     const newest = [
       card('a', 'one', true, '2026-12-02'),
@@ -148,8 +201,9 @@ describe('loadHomeCards', () => {
       ...Array.from({ length: HOME_RECENT_CAP + 5 }, (_, i) => card('v', 'r' + i, true)),
     ];
     const out = await loadHomeCards({
-      curated: async () => curatedCards,
+      curated: async () => curatedEntries,
       live: async (limit) => newest.slice(0, limit),
+      liveFor: async () => [],
       backfill: async () => 0,
     });
     expect(out.recent).toHaveLength(HOME_RECENT_CAP);
@@ -160,7 +214,7 @@ describe('loadHomeCards', () => {
     const out = await loadHomeCards({
       curated,
       live: async () => [card('A', 'ONE', true, '2026-12-01'), card('b', 'two', true)],
-      liveFor: async () => [card('a', 'one', true, '2026-12-01')],
+      liveFor: async () => [over('a', 'one', '2026-12-01')],
       backfill: async () => 0,
     });
     expect(out.featured.map((c) => [c.name.toLowerCase(), c.analysedOn])).toEqual([
@@ -173,7 +227,7 @@ describe('loadHomeCards', () => {
     const out = await loadHomeCards({
       curated,
       live: async () => [card('b', 'two', true)],
-      liveFor: async () => [card('a', 'one', true, '2026-12-01')],
+      liveFor: async () => [over('a', 'one', '2026-12-01')],
       backfill: async () => 0,
     });
     expect(out.featured.map((c) => [c.name, c.analysedOn])).toEqual([['one', '2026-12-01']]);
@@ -194,7 +248,7 @@ describe('loadHomeCards', () => {
   });
 });
 
-describe('listCardsFor (real database)', () => {
+describe('listOverridesFor (real database)', () => {
   let t: Awaited<ReturnType<typeof useTestDb>>;
   beforeAll(async () => {
     t = await useTestDb();
@@ -204,12 +258,126 @@ describe('listCardsFor (real database)', () => {
     setDb(pgAdapter(t.pg));
   });
 
-  it('returns only the cards of the named repos, ignoring case, however old', async () => {
-    await putCached(sampleAnalysis('Octo', 'Repo'), new Date('2025-01-01T00:00:00Z'));
+  it('returns only the rows of the named repos, ignoring case, however old, with the stamp liveIsNewer reads', async () => {
+    const at = new Date('2025-01-01T00:00:00Z');
+    await putCached(sampleAnalysis('Octo', 'Repo', HEAD_B), at);
     await putCached(sampleAnalysis('Other', 'Thing'), new Date('2026-11-16T00:00:00Z'));
-    const out = await listCardsFor([{ owner: 'OCTO', name: 'repo' }]);
-    expect(out.map((c) => `${c.owner}/${c.name}`)).toEqual(['Octo/Repo']);
-    expect(await listCardsFor([])).toEqual([]);
+    const out = await listOverridesFor([{ owner: 'OCTO', name: 'repo' }]);
+    expect(out.map((o) => `${o.card.owner}/${o.card.name}`)).toEqual(['Octo/Repo']);
+    expect(out[0]!.row).toEqual({
+      analysis: { repo: { headSha: HEAD_B }, window: { to: WINDOW_TO } },
+      analysedAt: at,
+    });
+    expect(await listOverridesFor([])).toEqual([]);
+  });
+
+  it('skips a row with no card', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), new Date('2026-11-16T00:00:00Z'));
+    await t.pg.exec('UPDATE analyses SET card = NULL');
+    expect(await listOverridesFor([{ owner: 'octo', name: 'repo' }])).toEqual([]);
+  });
+
+  // The home card and the viewer must pick the same winner (snapshot or live row) in every case. The
+  // snapshot is the repo's curated gallery analysis; the live row goes through the real database.
+  const BUILT = '2026-11-20T12:00:00.000Z';
+  const cases: {
+    label: string;
+    snapshot: { headSha: string; to: number; builtAt?: string };
+    live: { headSha: string; to: number; at: string };
+    liveWins: boolean;
+  }[] = [
+    {
+      label: 'head differs and the row was analysed after the build',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO, builtAt: BUILT },
+      live: { headSha: HEAD_B, to: WINDOW_TO + 5, at: '2026-11-25T12:00:00Z' },
+      liveWins: true,
+    },
+    {
+      // The reported gap: an older head analysed after the snapshot's window.to day but before the build.
+      label:
+        'bot-only rebuild: older head analysed on a later day than window.to, before the build',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO, builtAt: BUILT },
+      live: { headSha: HEAD_B, to: WINDOW_TO, at: '2026-11-18T12:00:00Z' },
+      liveWins: false,
+    },
+    {
+      label: 'live newer on the same day as the build but later',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO, builtAt: BUILT },
+      live: { headSha: HEAD_B, to: WINDOW_TO, at: '2026-11-20T18:00:00Z' },
+      liveWins: true,
+    },
+    {
+      label: 'live analysed earlier the same day as the build',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO, builtAt: BUILT },
+      live: { headSha: HEAD_B, to: WINDOW_TO, at: '2026-11-20T06:00:00Z' },
+      liveWins: false,
+    },
+    {
+      label: 'same head, analysed after the build',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO, builtAt: BUILT },
+      live: { headSha: HEAD_A, to: WINDOW_TO, at: '2026-11-25T12:00:00Z' },
+      liveWins: false,
+    },
+    {
+      label: 'live has an earlier window.to',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO, builtAt: BUILT },
+      live: { headSha: HEAD_B, to: WINDOW_TO - 1, at: '2026-11-25T12:00:00Z' },
+      liveWins: false,
+    },
+    {
+      // The schema rejects a malformed builtAt, so this is the defensive fallback only.
+      label: 'unparseable builtAt falls back to window.to',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO, builtAt: 'not a date' },
+      live: { headSha: HEAD_B, to: WINDOW_TO, at: '2024-03-09T16:00:01Z' },
+      liveWins: true,
+    },
+    {
+      label: 'no builtAt (legacy snapshot): row after window.to wins',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO },
+      live: { headSha: HEAD_B, to: WINDOW_TO, at: '2024-03-09T16:00:01Z' },
+      liveWins: true,
+    },
+    {
+      label: 'no builtAt (legacy snapshot): row before window.to loses',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO },
+      live: { headSha: HEAD_B, to: WINDOW_TO, at: '2024-03-09T15:59:59Z' },
+      liveWins: false,
+    },
+  ];
+
+  it.each(cases)('home card and viewer agree: $label', async ({ snapshot, live, liveWins }) => {
+    const snap = sampleAnalysis('Octo', 'Repo', snapshot.headSha);
+    snap.window = { ...snap.window, to: snapshot.to };
+    snap.builtAt = snapshot.builtAt;
+    const liveAnalysis = sampleAnalysis('Octo', 'Repo', live.headSha);
+    liveAnalysis.window = { ...liveAnalysis.window, to: live.to };
+    await putCached(liveAnalysis, new Date(live.at));
+
+    // The viewer's decision: liveIsNewer on the parsed row.
+    const viewerRow = await getCached('Octo', 'Repo', SCHEMA_VERSION);
+    const viewerShowsLive = liveIsNewer(snap, viewerRow!);
+
+    // The home page's decision: the curated entry as listGalleryEntries builds it, and the stored rows.
+    const entries: CuratedEntry[] = [
+      {
+        card: galleryCard(snap),
+        snapshot: {
+          repo: { headSha: snap.repo.headSha },
+          window: { to: snap.window.to },
+          builtAt: snap.builtAt,
+        },
+      },
+    ];
+    const out = await loadHomeCards({
+      curated: async () => entries,
+      live: async () => [],
+      backfill: async () => 0,
+    });
+    expect(out.featured).toHaveLength(1);
+    const homeShowsLive = out.featured[0]!.live;
+
+    expect(viewerShowsLive).toBe(liveWins);
+    expect(homeShowsLive).toBe(viewerShowsLive);
   });
 });
 
@@ -225,10 +393,16 @@ describe('card mapping', () => {
     });
   });
 
-  it('marks a card without analysedAt as curated, dated by the window end', () => {
+  it('marks a card without analysedAt as curated, dated by the window end when the snapshot has no builtAt', () => {
     const c = galleryCard(sampleAnalysis());
     expect(c.live).toBe(false);
     expect(c.analysedOn).toBe('2024-03-09');
+  });
+
+  it('dates a curated card by the day its snapshot was built (UTC), not by the window end', () => {
+    const a = { ...sampleAnalysis(), builtAt: '2026-11-20T23:59:59.000Z' };
+    expect(galleryCard(a).analysedOn).toBe('2026-11-20');
+    expect(galleryCard({ ...a, builtAt: 'not a date' }).analysedOn).toBe('2024-03-09');
   });
 
   it('keeps the largest rects of a many-directory layout, in their original order', () => {

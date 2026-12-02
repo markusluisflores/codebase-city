@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Analysis } from '@/lib/analysis/types';
 import { treemap2D } from '@/lib/layout/treemap';
 import { COLD, buildColourContext, colourFor } from '@/lib/render/colours';
-import { formatDay } from '@/lib/viewer/model';
+import { snapshotAnalysedMs } from '@/lib/curated';
 
 export const THUMB_W = 240;
 export const THUMB_H = 150;
@@ -22,7 +22,7 @@ export interface GalleryCard {
   name: string;
   /** The language with the most bytes, or null when every file is "Other". */
   language: string | null;
-  /** `yyyy-mm-dd`: the end of the analysed window for a curated card, the (UTC) analysis day for a live one. */
+  /** `yyyy-mm-dd` (UTC): the day the analysis was made. For a curated card that is the day its snapshot was built (`builtAt`; `window.to` for a snapshot with none), for a live one the day of `analysedAt`. */
   analysedOn: string;
   /** True for a card built from a live analysis (stored data). The home page does not use it: grouping is by curated list, not this flag. */
   live: boolean;
@@ -91,7 +91,9 @@ export function galleryCard(analysis: Analysis, analysedAt?: Date): GalleryCard 
     owner: analysis.repo.owner,
     name: analysis.repo.name,
     language: dominantLanguage(analysis),
-    analysedOn: analysedAt ? analysedAt.toISOString().slice(0, 10) : formatDay(analysis.window.to),
+    analysedOn: new Date(analysedAt ? analysedAt.getTime() : snapshotAnalysedMs(analysis))
+      .toISOString()
+      .slice(0, 10),
     live: analysedAt !== undefined,
     rects,
   };

@@ -1,4 +1,5 @@
 import { SCHEMA_VERSION } from '@/lib/analysis/schema';
+import type { LiveRow } from '@/lib/curated';
 import { galleryCard, parseCard, type GalleryCard } from '@/lib/gallery-cards';
 import { getCached, putCard } from './cache';
 import { getDb } from './client';
@@ -24,27 +25,49 @@ export async function listLiveCards(limit: number): Promise<GalleryCard[]> {
   return cards;
 }
 
+/** A stored live row of a curated repo: its card, and what `liveIsNewer` reads of the row. */
+export interface LiveOverride {
+  card: GalleryCard;
+  row: LiveRow;
+}
+
 /**
- * The cards of the given repos' live rows, if they have one (any age, order not guaranteed). Used to
- * let a curated repo's newer live analysis replace its snapshot card even when many other repos were
- * analysed since. Reads the `card` column only. Throws on a database error.
+ * The live rows of the given repos, if they have one (any age, order not guaranteed), with the head,
+ * `window.to` and `analysed_at` that `liveIsNewer` compares: the home page decides with the same rule
+ * as the viewer. A curated repo's newer live analysis replaces its snapshot card even when many other
+ * repos were analysed since. Reads the `card` column, `head_sha`, `analysed_at` and `window.to`; the
+ * last needs the stored analysis (jsonb is read whole), at most one row per curated repo. A row with no
+ * or a malformed card, or an unusable `window.to`, is skipped. Throws on a database error.
  */
-export async function listCardsFor(
+export async function listOverridesFor(
   repos: readonly { owner: string; name: string }[],
-): Promise<GalleryCard[]> {
+): Promise<LiveOverride[]> {
   if (repos.length === 0) return [];
   const keys = repos.map((r) => `${r.owner}/${r.name}`.toLowerCase());
-  const rows = await getDb().query<{ card: unknown }>(
-    `SELECT card FROM analyses
+  const rows = await getDb().query<{
+    card: unknown;
+    head_sha: string;
+    analysed_at: Date | string;
+    window_to: string | null;
+  }>(
+    `SELECT card, head_sha, analysed_at, analysis #>> '{window,to}' AS window_to FROM analyses
       WHERE schema_version = $1 AND card IS NOT NULL AND (owner || '/' || name) = ANY($2::text[])`,
     [SCHEMA_VERSION, keys],
   );
-  const cards: GalleryCard[] = [];
-  for (const row of rows) {
-    const card = parseCard(row.card);
-    if (card) cards.push(card);
+  const out: LiveOverride[] = [];
+  for (const r of rows) {
+    const card = parseCard(r.card);
+    const to = Number(r.window_to);
+    if (!card || r.window_to === null || !Number.isFinite(to)) continue;
+    out.push({
+      card,
+      row: {
+        analysis: { repo: { headSha: r.head_sha }, window: { to } },
+        analysedAt: new Date(r.analysed_at),
+      },
+    });
   }
-  return cards;
+  return out;
 }
 
 /**
