@@ -65,4 +65,9 @@ export interface Analysis {
   /** At most 2,000. */
   districts: District[];
   report: Report;
+  /**
+   * ISO time the gallery build ran. Written only into curated snapshots by `scripts/build-gallery.ts`;
+   * live analyses and snapshots built before this field existed have none.
+   */
+  builtAt?: string;
 }
