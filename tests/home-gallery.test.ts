@@ -325,6 +325,13 @@ describe('listOverridesFor (real database)', () => {
       liveWins: false,
     },
     {
+      // The schema rejects a malformed builtAt, so this is the defensive fallback only.
+      label: 'unparseable builtAt falls back to window.to',
+      snapshot: { headSha: HEAD_A, to: WINDOW_TO, builtAt: 'not a date' },
+      live: { headSha: HEAD_B, to: WINDOW_TO, at: '2024-03-09T16:00:01Z' },
+      liveWins: true,
+    },
+    {
       label: 'no builtAt (legacy snapshot): row after window.to wins',
       snapshot: { headSha: HEAD_A, to: WINDOW_TO },
       live: { headSha: HEAD_B, to: WINDOW_TO, at: '2024-03-09T16:00:01Z' },
