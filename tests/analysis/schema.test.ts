@@ -69,6 +69,14 @@ describe('parseAnalysis', () => {
     expect(parseAnalysis(clone(sample()))).toEqual(sample());
   });
 
+  it('accepts an ISO builtAt and a snapshot without one, and rejects a malformed builtAt', () => {
+    const withBuilt = { ...clone(sample()), builtAt: '2026-11-20T12:00:00.000Z' };
+    expect(parseAnalysis(withBuilt).builtAt).toBe('2026-11-20T12:00:00.000Z');
+    expect(parseAnalysis(clone(sample())).builtAt).toBeUndefined();
+    rejects((a) => (a.builtAt = 'yesterday'));
+    rejects((a) => (a.builtAt = 1_700_000_000));
+  });
+
   it('accepts lastChanged null (older than window)', () => {
     const a = sample({
       files: [file({ lastChanged: null, changes: 0, mainAuthor: null, authors: [] })],

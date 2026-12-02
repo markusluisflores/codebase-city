@@ -80,6 +80,7 @@ const base = z.strictObject({
     riskiest: reportList,
     forgotten: reportList,
   }),
+  builtAt: z.iso.datetime().optional(),
 });
 
 /** Serialised size in UTF-8 bytes of the validated object. */

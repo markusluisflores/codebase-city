@@ -82,6 +82,22 @@ describe('GET /api/analysis/:owner/:name (public viewer lookup)', () => {
     expect((await res.json()).source).toBe('gallery');
   });
 
+  it('a bot-only rebuild keeps the snapshot over an older-head row analysed before the build', async () => {
+    const old = sampleAnalysis('Octo', 'Repo', 'd'.repeat(40)); // same window.to: the rebuild added bot commits only
+    await putCached(old, new Date('2026-11-18T12:00:00Z'));
+    const snapshot = { ...sampleAnalysis(), builtAt: '2026-11-20T12:00:00.000Z' };
+    const res = await handleViewer('octo', 'repo', { gallery: async () => snapshot });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a live row analysed after the snapshot build wins', async () => {
+    const old = sampleAnalysis('Octo', 'Repo', 'd'.repeat(40));
+    await putCached(old, NOW); // 2026-11-16
+    const snapshot = { ...sampleAnalysis(), builtAt: '2026-11-10T12:00:00.000Z' };
+    const res = await handleViewer('octo', 'repo', { gallery: async () => snapshot });
+    expect((await res.json()).source).toBe('live');
+  });
+
   it('a slow database read falls back to the snapshot after the timeout', async () => {
     vi.useFakeTimers();
     try {
