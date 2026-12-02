@@ -47,6 +47,7 @@ describe('liveIsNewer', () => {
   });
 
   it('an unparseable builtAt falls back to window.to', () => {
+    // Defensive branch only: the schema rejects a malformed builtAt, so a parsed snapshot never has one.
     const snapshot = { ...sampleAnalysis('Octo', 'Repo', NEW_HEAD), builtAt: 'not a date' };
     expect(liveIsNewer(snapshot, row(OLD_HEAD, WINDOW_TO, '2026-11-18T12:00:00Z'))).toBe(true);
   });
