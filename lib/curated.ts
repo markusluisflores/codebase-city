@@ -1,4 +1,25 @@
-import type { Analysis } from '@/lib/analysis/types';
+/** What `liveIsNewer` reads of a curated snapshot. An `Analysis` has all of it. */
+export interface SnapshotStamp {
+  repo: { headSha: string };
+  window: { to: number };
+  builtAt?: string;
+}
+
+/** What `liveIsNewer` reads of a stored live row. */
+export interface LiveRow {
+  analysis: { repo: { headSha: string }; window: { to: number } };
+  analysedAt: Date;
+}
+
+/**
+ * When a curated snapshot counts as analysed, in ms: its `builtAt`, or for a snapshot written before
+ * `builtAt` existed (or with an unparseable one) its `window.to`, a lower bound on the build time.
+ * The home card's date and `liveIsNewer` both use it, so the card and the viewer agree.
+ */
+export function snapshotAnalysedMs(snapshot: Pick<SnapshotStamp, 'window' | 'builtAt'>): number {
+  const builtMs = snapshot.builtAt ? Date.parse(snapshot.builtAt) : Number.NaN;
+  return Number.isFinite(builtMs) ? builtMs : snapshot.window.to * 1000;
+}
 
 /**
  * Whether a stored live row replaces a curated snapshot. Three conditions, all required:
@@ -14,14 +35,9 @@ import type { Analysis } from '@/lib/analysis/types';
  *   Comparing `analysedAt` with `builtAt` rather than `window.to` is what rejects an older-head row when
  *   the rebuild itself added only merge or bot commits (a newer head with the same `window.to`).
  */
-export function liveIsNewer(
-  snapshot: Analysis,
-  row: { analysis: Pick<Analysis, 'repo' | 'window'>; analysedAt: Date },
-): boolean {
+export function liveIsNewer(snapshot: SnapshotStamp, row: LiveRow): boolean {
   const at = row.analysedAt.getTime();
-  const builtMs = snapshot.builtAt ? Date.parse(snapshot.builtAt) : Number.NaN;
-  // No builtAt (an older snapshot) or an unparseable one: fall back to the human-commit time.
-  const after = Number.isFinite(builtMs) ? builtMs : snapshot.window.to * 1000;
+  const after = snapshotAnalysedMs(snapshot);
   return (
     Number.isFinite(at) &&
     row.analysis.repo.headSha !== snapshot.repo.headSha &&
