@@ -143,6 +143,8 @@ export interface GalleryDeps {
   fetchFacts?: (owner: string, name: string) => Promise<RepoFacts>;
   analyse?: (facts: RepoFacts) => Promise<Analysis>;
   outDir?: string;
+  /** The build time stamped into each snapshot as `builtAt`. */
+  now?: () => Date;
 }
 
 export interface GalleryResult {
@@ -157,6 +159,7 @@ export async function buildGallery(
   const fetchFacts = deps.fetchFacts ?? ((o, n) => fetchRepoFacts(o, n));
   const analyse = deps.analyse ?? ((f) => analyseLocally(f));
   const outDir = deps.outDir ?? join(process.cwd(), 'public', 'gallery');
+  const now = deps.now ?? (() => new Date());
   const result: GalleryResult = { written: [], failed: [] };
 
   for (const r of repos) {
@@ -179,7 +182,8 @@ export async function buildGallery(
       }
       mkdirSync(outDir, { recursive: true });
       const file = galleryFileName(facts.owner, facts.name);
-      writeFileSync(join(outDir, file), `${JSON.stringify(analysis)}\n`);
+      const snapshot: Analysis = { ...analysis, builtAt: now().toISOString() };
+      writeFileSync(join(outDir, file), `${JSON.stringify(snapshot)}\n`);
       result.written.push(file);
     } catch (e) {
       result.failed.push({ repo: label, code: codeOf(e) });

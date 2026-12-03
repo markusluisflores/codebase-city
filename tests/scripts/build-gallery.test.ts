@@ -86,6 +86,18 @@ describe('buildGallery', () => {
     expect(res).toEqual({ written: ['Owner__Repo.json'], failed: [] });
   });
 
+  it('stamps each snapshot with the build time as builtAt', async () => {
+    const outDir = tmp();
+    await buildGallery([{ owner: 'owner', name: 'repo' }], {
+      fetchFacts: async () => facts(),
+      analyse: async (f) => fakeAnalysis(f),
+      outDir,
+      now: () => new Date('2026-11-20T12:00:00Z'),
+    });
+    const written = JSON.parse(readFileSync(join(outDir, 'Owner__Repo.json'), 'utf8'));
+    expect(written.builtAt).toBe('2026-11-20T12:00:00.000Z');
+  });
+
   it('refuses a truncated tree and an over-cap repo before any clone', async () => {
     const outDir = tmp();
     const analyse = vi.fn(async (f: RepoFacts) => fakeAnalysis(f));

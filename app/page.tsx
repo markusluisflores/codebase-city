@@ -1,11 +1,16 @@
-import { AnalyseForm } from '@/components/AnalyseForm';
-import { GalleryGrid } from '@/components/GalleryGrid';
+import { AnalyseGate } from '@/components/AnalyseGate';
+import { HomeGallery } from '@/components/HomeGallery';
 import s from '@/components/gallery.module.css';
-import { listGalleryCards } from '@/lib/gallery';
+import { loadHomeCards } from '@/lib/home-gallery';
 
-// The gallery is committed JSON in public/gallery, so the page is rendered once at build time.
+// Featured (curated) cards come from committed JSON, a newer live analysis of the same repo replacing its
+// snapshot; Recently analysed cards come from Postgres. The page is regenerated at most once a
+// minute (the CDN serves it in between), so a repo analysed live shows up within about a minute without a
+// database read per visit. With no database the page is the Featured group alone.
+export const revalidate = 60;
+
 export default async function Home() {
-  const cards = await listGalleryCards();
+  const { featured, recent } = await loadHomeCards();
   return (
     <main id="main" tabIndex={-1} className={s.page}>
       <section className={s.hero}>
@@ -13,14 +18,9 @@ export default async function Home() {
           Codebase <span>City</span>
         </h1>
         <p>See any repo as a city. Find the files to read first.</p>
-        <AnalyseForm />
+        <AnalyseGate />
       </section>
-      <section aria-labelledby="gallery-heading">
-        <h2 id="gallery-heading" className={s.heading}>
-          Gallery
-        </h2>
-        <GalleryGrid cards={cards} />
-      </section>
+      <HomeGallery featured={featured} recent={recent} />
     </main>
   );
 }

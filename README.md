@@ -6,7 +6,7 @@ Paste a public GitHub repo URL and get a 3D city plus a 2D treemap of its files.
 
 ## At a glance
 
-- **Gallery:** seven pre-analysed repos (express, vite, svelte, django, cargo, vue core, and this author's the-fourth-official) are static JSON in `public/gallery/`. Viewing them needs no password and runs no server work.
+- **Gallery:** seven pre-analysed repos (express, vite, svelte, django, cargo, vue core, and this author's the-fourth-official) are static JSON in `public/gallery/`. Viewing them needs no password and runs no server work. The home page shows them under "Featured repos" (a newer live analysis of one replaces its snapshot) and, when a database is configured, lists other repos analysed live under "Recently analysed", newest first.
 - **Live analysis:** `POST /api/analyze` is behind a shared demo password. It checks GitHub for size and commit caps, then runs `git clone` and `git log` inside a disposable Vercel Sandbox, validates the result against a schema and caches it in Postgres. The viewer polls the job every 2 seconds.
 - **Viewer:** a Three.js instanced city (up to 5,000 buildings) and a canvas treemap over the same `Analysis`. 60 fps measured on a typical laptop with hardware acceleration (600 frames, p99 17 ms).
 - **Stack:** Next.js 16 (App Router, TypeScript), Three.js, d3-hierarchy, Zod, Neon Postgres, Vercel with Sandbox, Vitest.
@@ -24,7 +24,7 @@ Open `http://localhost:3000`. The gallery and the viewer work with no environmen
 
 | Variable         | Needed for                                    | Notes                                                                                                                 |
 | ---------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`   | cache, jobs, quota, login limit               | Any Postgres; apply `db/schema.sql` once                                                                              |
+| `DATABASE_URL`   | cache, jobs, quota, login limit               | Any Postgres; apply `db/schema.sql`, and re-apply it after pulling (it adds the `analyses.card` column; idempotent)   |
 | `GITHUB_TOKEN`   | GitHub API calls and `npm run build:gallery`  | Read-only, no scopes needed for public repos; optional locally, but unauthenticated GitHub allows 60 requests an hour |
 | `SESSION_SECRET` | signing the session cookie, hashing login IPs | At least 32 characters                                                                                                |
 | `DEMO_PASSWORD`  | the password gate                             | At least 16 characters                                                                                                |
@@ -59,23 +59,18 @@ Full design: `docs/superpowers/specs/2026-11-13-codebase-city-design.md`. Archit
 - **A 24-month window.** Churn and bug-fix counts cover the 24 months before the repo's latest commit. Files with no commit in the window stay in the city as "no activity in window" or "older than window".
 - **Language by extension and size.** The language colour is picked from extensions, so some repos get a surprising top language (the vite card reads "Image" because of image bytes).
 - **Caps.** Live analyses reject repos over 1 GB (GitHub size), over 50,000 total commits, over 20,000 commits in the window, over 10,000 files, a truncated GitHub tree, or a run over 240 s. The city shows at most 5,000 buildings; smaller files in a folder merge into one "other" building. For example `react/react` is about 1.1 GB on GitHub, so it is over the 1 GB cap and is not in the gallery.
-- **The password gate is a single shared secret.** It stops casual use and bounds cost; it is not per-user authentication. Wrong guesses are limited to 5 a minute per IP and live analyses are capped globally.
+- **The password gate is a single shared secret.** It stops casual use and bounds cost; it is not per-user authentication. Wrong guesses are limited to 5 a minute per IP. Live analyses are capped globally (10 a day, 60 a month), per client IP (5 a day), and GitHub lookups are capped per IP (20 an hour) and globally (400 an hour). The session cookie cannot identify a holder (anyone with the password can mint another), so the limits key on the IP.
 - **Sandbox runtime.** The job runs on a Vercel Sandbox: its network policy allows only GitHub hosts, but the policy was only verified with `curl` and a clone under the policy was not separately tested. Sandbox CPU time per job was not measured, so the daily and monthly caps are estimates.
 - **Hand checks still owed:** touch gestures on a real phone, screen-reader pass, reduced-motion pass, and a colour-vision-deficiency pass on all six colour modes.
 
 ## Privacy: author keys are pseudonymous
 
-Authors are shown by display name and a key. The key is the first 12 hex characters of an unsalted SHA-256 hash of the author's normalised email. **That is pseudonymisation, not anonymisation.** Anyone who has a known email address can hash it and match it to a key, and display names are shown as git records them (a name containing `@` is cut at the `@`). No email address is stored or served, and no commit message is kept beyond a bug-fix count. For the login limit, visitor IPs are kept only as keyed hashes for up to an hour. The data comes from public repositories.
+Authors are shown by display name and a key. The key is the first 12 hex characters of an unsalted SHA-256 hash of the author's normalised email. **That is pseudonymisation, not anonymisation.** Anyone who has a known email address can hash it and match it to a key, and display names are shown as git records them (a name containing `@` is cut at the `@`). No email address is stored or served, and no commit message is kept beyond a bug-fix count. Visitor IPs are kept only as keyed hashes: up to an hour for the login limit and the GitHub lookup counters, up to a UTC day for the per-IP daily analysis counter. The data comes from public repositories.
 
 ## Future improvements
 
-- Re-analyse a cached repo behind the password (deferred; the viewer shows the date and commit it was analysed at).
-- List analysed repos in the home gallery (they are cached in the database but not listed).
-- District labels on the city floor and the treemap.
-- Rethink the add-a-repo and password flow (unlock first, or a dedicated "Add a repo" entry).
 - The legend covers about 45% of a phone screen; make it collapsible.
 - Two greys (others and no activity) look alike under achromatopsia.
 - Dependabot ignore rule for `@types/node` majors; TypeScript 7 is held until typescript-eslint supports it; ESLint 9 is deprecated, plan the move.
-- Per-session limit on `POST /api/analyze`: GitHub calls happen before the quota check, so someone with the password could use up the GitHub token's hourly limit.
 - After the first production deploy, probe that a spoofed `x-vercel-forwarded-for` header cannot defeat the login limit (the header's platform behaviour is still unverified).
 - Time slider over history (out of v1 scope).

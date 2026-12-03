@@ -74,7 +74,7 @@ const drain = async (h: Harness) => {
 
 async function counters(): Promise<Record<string, number>> {
   const r = await t.pg.query<{ period: string; count: number }>(
-    'SELECT period, count FROM usage_counters',
+    "SELECT period, count FROM usage_counters WHERE period ~ '^[dm]:'",
   );
   return Object.fromEntries(r.rows.map((x) => [x.period, x.count]));
 }
@@ -160,14 +160,97 @@ describe('request handling and authorization', () => {
 });
 
 describe('cache hits', () => {
-  it('a repo in the static gallery returns the gallery result: no GitHub, no quota, no Sandbox, no job', async () => {
+  it('a curated repo with an unchanged head is cached from the snapshot: one GitHub lookup, no job, no unit', async () => {
     const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
     const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
-    expect(await res.json()).toMatchObject({ status: 'cached', source: 'gallery', headSha: SHA });
-    expect(h.fetchFacts).not.toHaveBeenCalled();
+    expect(await res.json()).toMatchObject({
+      status: 'cached',
+      source: 'gallery',
+      headSha: SHA,
+      analysedAt: null,
+    });
+    expect(h.fetchFacts).toHaveBeenCalledTimes(1);
     expect(h.sandbox.created).toHaveLength(0);
-    expect(await counters()).toEqual({});
+    expect(h.work).toHaveLength(0);
+    expect(await unit()).toBe(0);
     expect((await t.pg.query('SELECT 1 FROM jobs')).rows).toHaveLength(0);
+  });
+
+  it('a curated repo whose head moved starts a job and takes the per-IP and global units', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    h.fetchFacts.mockResolvedValue(facts({ headSha: SHA2 }));
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect(await res.json()).toMatchObject({ status: 'job' });
+    expect(await unit()).toBe(1);
+    await drain(h);
+    expect((await getCached('octo', 'repo', SCHEMA_VERSION))?.analysis.repo.headSha).toBe(SHA2);
+  });
+
+  it('a curated repo whose newer live row has the current head is cached from the live row', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo', SHA2), NOW);
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    h.fetchFacts.mockResolvedValue(facts({ headSha: SHA2 }));
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect(await res.json()).toMatchObject({
+      status: 'cached',
+      source: 'live',
+      headSha: SHA2,
+      analysedAt: NOW.toISOString(),
+    });
+    expect(h.work).toHaveLength(0);
+    expect(await unit()).toBe(0);
+  });
+
+  it('a curated repo with a stale (older than the snapshot) live row is judged against the snapshot', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo', SHA2), new Date('2024-01-01T00:00:00Z'));
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps); // facts head is SHA
+    expect(await res.json()).toMatchObject({ status: 'cached', source: 'gallery', headSha: SHA });
+  });
+
+  it('a curated repo still answers "unchanged" from the snapshot when the database read fails', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    const real = pgAdapter(t.pg);
+    setDb({
+      query: async (sql, params) => {
+        if (/FROM analyses/.test(sql)) throw new Error('boom');
+        return real.query(sql, params);
+      },
+    });
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect(await res.json()).toMatchObject({ status: 'cached', source: 'gallery' });
+  });
+
+  it('a curated repo whose head moved and whose database is down returns db_unavailable and takes no unit', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    h.fetchFacts.mockResolvedValue(facts({ headSha: SHA2 }));
+    const real = pgAdapter(t.pg);
+    setDb({
+      query: async (sql, params) => {
+        if (/FROM analyses|jobs/.test(sql)) throw new Error('boom');
+        return real.query(sql, params);
+      },
+    });
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe('db_unavailable');
+    expect(h.work).toHaveLength(0);
+    expect(await unit()).toBe(0);
+  });
+
+  it('a locked visitor gets 401 for a curated repo: no GitHub call, no lookup', async () => {
+    const h = harness({ gallery: async () => sampleAnalysis('Octo', 'Repo', SHA) });
+    const res = await handleAnalyze(
+      new Request('http://localhost/api/analyze', {
+        method: 'POST',
+        body: JSON.stringify({ repo: 'octo/repo' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+      h.deps,
+    );
+    expect(res.status).toBe(401);
+    expect(h.fetchFacts).not.toHaveBeenCalled();
+    expect(await counters()).toEqual({});
   });
 
   it('the same head SHA is a hit that consumes no quota and starts no Sandbox', async () => {
@@ -234,12 +317,17 @@ describe('caps and GitHub errors (nothing reserved, nothing started)', () => {
     const h = harness();
     for (let i = 0; i < 10; i++) {
       h.fetchFacts.mockResolvedValue(facts({ name: `r${i}` }));
+      // A different client IP each time: the per-IP limit has its own tests (analyze-limits.test.ts).
+      const ip = { 'x-vercel-forwarded-for': `198.51.100.${i}` };
       expect(
-        (await (await handleAnalyze(await post({ repo: `octo/r${i}` }), h.deps)).json()).status,
+        (await (await handleAnalyze(await post({ repo: `octo/r${i}` }, ip), h.deps)).json()).status,
       ).toBe('job');
     }
     h.fetchFacts.mockResolvedValue(facts({ name: 'eleventh' }));
-    const res = await handleAnalyze(await post({ repo: 'octo/eleventh' }), h.deps);
+    const res = await handleAnalyze(
+      await post({ repo: 'octo/eleventh' }, { 'x-vercel-forwarded-for': '198.51.100.99' }),
+      h.deps,
+    );
     expect(res.status).toBe(429);
     expect((await res.json()).error).toBe('daily');
     expect(h.sandbox.created).toHaveLength(0);
@@ -251,7 +339,7 @@ describe('job lifecycle', () => {
     const h = harness();
     const a = await (await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps)).json();
     const b = await (await handleAnalyze(await post({ repo: 'OCTO/REPO' }), h.deps)).json();
-    expect(b).toEqual(a);
+    expect(b).toEqual({ status: 'job', id: a.id }); // the reuser gets no analysesLeft: it took no unit
     expect(await unit()).toBe(1);
     expect(h.work).toHaveLength(1); // only the creator schedules work
     await drain(h);
@@ -323,6 +411,93 @@ describe('job lifecycle', () => {
     await drain(h);
     expect(await getCached('octo', 'repo', SCHEMA_VERSION)).toBeNull();
     expect((await jobRow()).error_code).toBe('timeout');
+  });
+});
+
+describe('home page refresh after a stored analysis', () => {
+  it('revalidates "/" once, after the analysis and its card are stored and before the job reads done', async () => {
+    const calls: string[] = [];
+    let readBack: Promise<unknown> | undefined;
+    const h = harness({
+      revalidate: (path) => {
+        calls.push(path);
+        // Queries run in order on one connection, so this read sees the state at the call.
+        readBack = t.pg.query<{ card: unknown; phase: string }>(
+          `SELECT (SELECT card FROM analyses LIMIT 1) AS card, (SELECT phase FROM jobs LIMIT 1) AS phase`,
+        );
+      },
+    });
+    await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    await drain(h);
+    expect(calls).toEqual(['/']);
+    const row = ((await readBack) as { rows: { card: unknown; phase: string }[] }).rows[0]!;
+    expect(row.card).not.toBeNull();
+    expect(row.phase).not.toBe('done');
+    expect(await jobRow()).toMatchObject({ phase: 'done' });
+  });
+
+  it('does not revalidate when the write fails', async () => {
+    const revalidate = vi.fn();
+    const h = harness({ revalidate });
+    await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    const real = pgAdapter(t.pg);
+    setDb({
+      query: async (text, params) => {
+        if (text.includes('INSERT INTO analyses')) throw new Error('disk full');
+        return real.query(text, params);
+      },
+    });
+    await drain(h);
+    setDb(real);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it('does not revalidate for a job swept to failed (nothing was written)', async () => {
+    const revalidate = vi.fn();
+    const sb = fakeSandbox({
+      beforeOutput: async () => {
+        await t.pg.query(`UPDATE jobs SET phase = 'failed', error_code = 'timeout'`);
+      },
+    });
+    const h = harness({ revalidate }, sb);
+    await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    await drain(h);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it('a throwing revalidate does not fail the job, and the default is safe outside a request scope', async () => {
+    const h = harness({
+      revalidate: () => {
+        throw new Error('Invariant: static generation store missing');
+      },
+    });
+    const res = await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    expect((await res.json()).status).toBe('job');
+    await drain(h);
+    expect(await jobRow()).toMatchObject({ phase: 'done', error_code: null });
+    expect(await getCached('octo', 'repo', SCHEMA_VERSION)).not.toBeNull();
+    expect(logs.join()).toContain('revalidate_failed');
+
+    // No injected revalidate: the real Next.js call throws outside a request, and is swallowed.
+    const h2 = harness();
+    h2.deps.revalidate = undefined;
+    await t.reset();
+    setDb(pgAdapter(t.pg));
+    await handleAnalyze(await post({ repo: 'octo/repo' }), h2.deps);
+    await expect(drain(h2)).resolves.toBeUndefined();
+    expect(await jobRow()).toMatchObject({ phase: 'done' });
+  });
+
+  it('a re-analysis revalidates once more after replacing the row', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo', SHA), NOW);
+    const revalidate = vi.fn();
+    const h = harness({ revalidate });
+    h.fetchFacts.mockResolvedValue(facts({ headSha: SHA2 }));
+    await handleAnalyze(await post({ repo: 'octo/repo' }), h.deps);
+    await drain(h);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/');
+    expect((await getCached('octo', 'repo', SCHEMA_VERSION))?.analysis.repo.headSha).toBe(SHA2);
   });
 });
 

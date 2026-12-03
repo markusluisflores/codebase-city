@@ -17,13 +17,14 @@ vi.mock('@/lib/a11y', async (orig) => ({
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const flyToPath = vi.fn();
+const flyToDistrict = vi.fn();
 let cityProps: CityCanvasProps | null = null;
 let treemapProps: TreemapViewProps | null = null;
 
 vi.mock('@/components/CityCanvas', () => ({
   CityCanvas: (props: CityCanvasProps) => {
     cityProps = props;
-    useImperativeHandle(props.ref, () => ({ flyToPath }), []);
+    useImperativeHandle(props.ref, () => ({ flyToPath, flyToDistrict }), []);
     return <div data-testid="city" />;
   },
 }));
@@ -38,6 +39,7 @@ beforeEach(() => {
   cityProps = null;
   treemapProps = null;
   flyToPath.mockClear();
+  flyToDistrict.mockClear();
   webgl.ok = true;
 });
 afterEach(() => {
@@ -147,6 +149,55 @@ describe('Viewer', () => {
   });
 });
 
+const srcRow = () => document.querySelector<HTMLElement>('[data-path="src"]')!;
+
+describe('Viewer: folder list', () => {
+  it('lists the districts with file counts, collapsed inside the report card', () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    const row = srcRow();
+    expect(row.closest('details')?.open).toBe(false);
+  });
+
+  it('hover tints the district in 3D and clears on leave', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    const row = srcRow();
+    await userEvent.hover(row);
+    expect(cityProps?.highlightedDistrict).toBe('src');
+    await userEvent.unhover(row);
+    expect(cityProps?.highlightedDistrict).toBeNull();
+    expect(flyToDistrict).not.toHaveBeenCalled();
+  });
+
+  it('click keeps the tint and flies the camera; a second click clears it', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    const row = srcRow();
+    await userEvent.click(row);
+    expect(flyToDistrict).toHaveBeenCalledWith('src');
+    expect(row.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.unhover(row);
+    expect(cityProps?.highlightedDistrict).toBe('src');
+    await userEvent.click(row);
+    // The pointer is still over the row (a tap never leaves): the tint must follow the choice, not the preview.
+    expect(cityProps?.highlightedDistrict).toBeNull();
+  });
+
+  it('a click closes the phone sheet so it does not cover the district', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    await userEvent.click(screen.getByRole('button', { name: /show report card/i }));
+    await userEvent.click(srcRow());
+    expect(screen.getByRole('button', { name: /show report card/i })).toBeTruthy();
+  });
+
+  it('in 2D the treemap gets the paths and the tint, and a click does not fly', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    await userEvent.click(screen.getByRole('button', { name: '2D' }));
+    await userEvent.click(srcRow());
+    expect(treemapProps?.districtPaths).toContain('src');
+    expect(treemapProps?.highlightedDistrict).toBe('src');
+    expect(flyToDistrict).not.toHaveBeenCalled();
+  });
+});
+
 describe('ViewerLoader', () => {
   it('requests the lower-case route and renders the viewer when ready', async () => {
     const fetchMock = vi.fn<(url: string) => Promise<Response>>(() =>
@@ -158,19 +209,213 @@ describe('ViewerLoader', () => {
     expect(fetchMock.mock.calls[0]?.[0] as string).toBe('/api/analysis/octo/repo');
   });
 
-  it('shows a not-analysed state with a link home on 404', async () => {
-    vi.stubGlobal('fetch', () =>
-      Promise.resolve(
-        Response.json({ error: 'analysis_not_found', message: 'x' }, { status: 404 }),
-      ),
+  const readyFetch = (unlocked: boolean, analysedAt: () => string) => (url: string) =>
+    Promise.resolve(
+      url === '/api/session'
+        ? Response.json(
+            unlocked
+              ? { unlocked: true, expiresAt: '2026-12-02T09:00:00.000Z' }
+              : { unlocked: false },
+          )
+        : Response.json({ source: 'live', analysedAt: analysedAt(), analysis }),
     );
+
+  it('shows "Check for new commits" under the bar to an unlocked visitor on a live analysis', async () => {
+    vi.stubGlobal(
+      'fetch',
+      readyFetch(true, () => '2026-11-03T10:00:00.000Z'),
+    );
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Check for new commits' })).toBeTruthy(),
+    );
+  });
+
+  it('shows no re-analyse control to a locked visitor', async () => {
+    vi.stubGlobal(
+      'fetch',
+      readyFetch(false, () => '2026-11-03T10:00:00.000Z'),
+    );
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await waitFor(() => expect(screen.getByTestId('city')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Check for new commits' })).toBeNull();
+  });
+
+  it('says the copy may be stale when a re-analysis finished but the reload returned the old analysis', async () => {
+    const JOB = '11111111-1111-4111-8111-111111111111';
+    const base = readyFetch(true, () => '2026-11-03T10:00:00.000Z');
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url === '/api/analyze') return Promise.resolve(Response.json({ status: 'job', id: JOB }));
+      if (url === `/api/jobs/${JOB}`)
+        return Promise.resolve(Response.json({ phase: 'done', errorCode: null, message: null }));
+      return base(url);
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for new commits' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check and re-analyse' }));
+    await waitFor(() => expect(screen.getByText(/may show the previous one/i)).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+  });
+
+  it('reloads with the finished job id as ?v=, after an ordinary first load without one', async () => {
+    const JOB = '11111111-1111-4111-8111-111111111111';
+    const analysisUrls: string[] = [];
+    const base = readyFetch(true, () => '2026-11-03T10:00:00.000Z');
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.startsWith('/api/analysis/')) analysisUrls.push(url);
+      if (url === '/api/analyze') return Promise.resolve(Response.json({ status: 'job', id: JOB }));
+      if (url === `/api/jobs/${JOB}`)
+        return Promise.resolve(Response.json({ phase: 'done', errorCode: null, message: null }));
+      return base(url);
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for new commits' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check and re-analyse' }));
+    await waitFor(() => expect(analysisUrls).toHaveLength(2));
+    expect(analysisUrls).toEqual(['/api/analysis/octo/repo', `/api/analysis/octo/repo?v=${JOB}`]);
+    // The old analysis came back anyway: the fallback note and Reload stay, and Reload keeps the version.
+    await waitFor(() => expect(screen.getByText(/may show the previous one/i)).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(analysisUrls).toHaveLength(3));
+    expect(analysisUrls[2]).toBe(`/api/analysis/octo/repo?v=${JOB}`);
+  });
+
+  it('shows no stale note when the reload returns a newer analysis', async () => {
+    const JOB = '11111111-1111-4111-8111-111111111111';
+    let stamp = '2026-11-03T10:00:00.000Z';
+    const base = readyFetch(true, () => stamp);
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url === '/api/analyze') return Promise.resolve(Response.json({ status: 'job', id: JOB }));
+      if (url === `/api/jobs/${JOB}`) {
+        stamp = '2026-11-25T10:00:00.000Z';
+        return Promise.resolve(Response.json({ phase: 'done', errorCode: null, message: null }));
+      }
+      return base(url);
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for new commits' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check and re-analyse' }));
+    await waitFor(() => expect(screen.getByText(/25 nov|2026-11-25/i)).toBeTruthy());
+    expect(screen.queryByText(/may show the previous one/i)).toBeNull();
+  });
+
+  const curatedFetch =
+    (unlocked: boolean, replaced: () => boolean = () => false) =>
+    (url: string) =>
+      Promise.resolve(
+        url === '/api/session'
+          ? Response.json(
+              unlocked
+                ? { unlocked: true, expiresAt: '2026-12-02T09:00:00.000Z' }
+                : { unlocked: false },
+            )
+          : replaced()
+            ? Response.json({ source: 'live', analysedAt: '2026-12-05T10:00:00.000Z', analysis })
+            : Response.json({ source: 'gallery', analysedAt: null, analysis }),
+      );
+
+  it('shows "Check for new commits" to an unlocked visitor on a curated snapshot, and not to a locked one', async () => {
+    vi.stubGlobal('fetch', curatedFetch(true));
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Check for new commits' })).toBeTruthy(),
+    );
+    cleanup();
+    vi.stubGlobal('fetch', curatedFetch(false));
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await waitFor(() => expect(screen.getByTestId('city')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Check for new commits' })).toBeNull();
+  });
+
+  it('a curated snapshot: stale note when the reload still returns the snapshot, none once the live result arrives', async () => {
+    const JOB = '11111111-1111-4111-8111-111111111111';
+    let done = false;
+    const base = curatedFetch(true, () => done);
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url === '/api/analyze') return Promise.resolve(Response.json({ status: 'job', id: JOB }));
+      if (url === `/api/jobs/${JOB}`)
+        return Promise.resolve(Response.json({ phase: 'done', errorCode: null, message: null }));
+      return base(url);
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for new commits' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check and re-analyse' }));
+    await waitFor(() => expect(screen.getByText(/may show the previous one/i)).toBeTruthy());
+    done = true; // the CDN copy has expired: Reload now returns the live row
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(screen.queryByText(/may show the previous one/i)).toBeNull());
+  });
+
+  const notFoundFetch = (unlocked: boolean) => (url: string) =>
+    Promise.resolve(
+      url === '/api/session'
+        ? Response.json(
+            unlocked
+              ? { unlocked: true, expiresAt: '2026-12-02T09:00:00.000Z' }
+              : { unlocked: false },
+          )
+        : Response.json({ error: 'analysis_not_found', message: 'x' }, { status: 404 }),
+    );
+
+  it('shows a not-analysed state with a link home, asking only for the password when locked', async () => {
+    vi.stubGlobal('fetch', notFoundFetch(false));
     render(<ViewerLoader owner="octo" repo="repo" />);
     await waitFor(() => expect(screen.getByText(/not analysed yet/i)).toBeTruthy());
     expect(screen.getByRole('link', { name: /gallery/i }).getAttribute('href')).toBe('/');
-    // The uncached repo offers the analyse form, prefilled.
-    expect((screen.getByLabelText(/github repository/i) as HTMLInputElement).value).toBe(
-      'octo/repo',
+    // The repo is already known, so there is no repo field: one password field and one button.
+    // The panel waits for the first status answer, so it is not there in the same tick as the heading.
+    expect(await screen.findByLabelText(/demo password/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Unlock and analyse' })).toBeTruthy();
+    expect(screen.queryByLabelText(/github repository/i)).toBeNull();
+  });
+
+  it('first analysis: after the job finishes the reload carries the job id and shows the viewer', async () => {
+    const JOB = '22222222-2222-4222-8222-222222222222';
+    const analysisUrls: string[] = [];
+    let done = false;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.startsWith('/api/analysis/')) {
+        analysisUrls.push(url);
+        return Promise.resolve(
+          done
+            ? Response.json({ source: 'live', analysedAt: '2026-11-25T10:00:00.000Z', analysis })
+            : Response.json({ error: 'analysis_not_found', message: 'x' }, { status: 404 }),
+        );
+      }
+      if (url === '/api/analyze') return Promise.resolve(Response.json({ status: 'job', id: JOB }));
+      if (url === `/api/jobs/${JOB}`) {
+        done = true;
+        return Promise.resolve(Response.json({ phase: 'done', errorCode: null, message: null }));
+      }
+      return notFoundFetch(true)(url);
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: /analyse/i }));
+    await waitFor(() => expect(screen.getByTestId('city')).toBeTruthy());
+    expect(analysisUrls).toEqual(['/api/analysis/octo/repo', `/api/analysis/octo/repo?v=${JOB}`]);
+  });
+
+  it('Try again after an error with no finished job asks for the bare URL, never ?v=', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.startsWith('/api/analysis/')) urls.push(url);
+      return Promise.reject(new Error('offline'));
+    });
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(urls.length).toBeGreaterThanOrEqual(2));
+    expect(urls.every((u) => u === '/api/analysis/octo/repo')).toBe(true);
+  });
+
+  it('offers the prefilled analyse form on a not-analysed repo when already unlocked', async () => {
+    vi.stubGlobal('fetch', notFoundFetch(true));
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    await waitFor(() =>
+      expect((screen.getByLabelText(/github repository/i) as HTMLInputElement).value).toBe(
+        'octo/repo',
+      ),
     );
+    expect(screen.queryByLabelText(/demo password/i)).toBeNull();
   });
 
   it('shows a loading status first, and an error message on failure', async () => {

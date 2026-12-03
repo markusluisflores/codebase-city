@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as viewerRoute from '@/app/api/analysis/[owner]/[name]/route';
-import { handleViewer, VIEWER_CACHE } from '@/lib/api/viewer';
+import { CURATED_READ_TIMEOUT_MS, handleViewer, VIEWER_CACHE } from '@/lib/api/viewer';
 import type { Analysis } from '@/lib/analysis/types';
 import { putCached } from '@/lib/db/cache';
+import { createOrReuseJob, setJobPhase } from '@/lib/db/jobs';
 import { setDb } from '@/lib/db/client';
 import { readGallery } from '@/lib/gallery';
 import { pgAdapter, useTestDb } from '../helpers/pgliteDb';
@@ -53,10 +54,84 @@ describe('GET /api/analysis/:owner/:name (public viewer lookup)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('serves a gallery repo without a database read', async () => {
+  it('serves the snapshot of a curated repo when there is no live row', async () => {
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ source: 'gallery', analysedAt: null });
+  });
+
+  it('a live row newer than the curated snapshot overrides it', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo', 'c'.repeat(40)), NOW);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    const body = await res.json();
+    expect(body).toMatchObject({ source: 'live', analysedAt: NOW.toISOString() });
+    expect(body.analysis.repo.headSha).toBe('c'.repeat(40));
+  });
+
+  it('a live row at the snapshot head is ignored (same content: the snapshot stays)', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a row at an older head, analysed after the snapshot window.to, does not shadow a rebuilt snapshot', async () => {
+    const old = sampleAnalysis('Octo', 'Repo', 'd'.repeat(40));
+    old.window = { ...old.window, to: 1_700_000_000 }; // an older head: earlier human-commit time
+    await putCached(old, NOW); // analysed after the snapshot's window.to (1_710_000_000)
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a bot-only rebuild keeps the snapshot over an older-head row analysed before the build', async () => {
+    const old = sampleAnalysis('Octo', 'Repo', 'd'.repeat(40)); // same window.to: the rebuild added bot commits only
+    await putCached(old, new Date('2026-11-18T12:00:00Z'));
+    const snapshot = { ...sampleAnalysis(), builtAt: '2026-11-20T12:00:00.000Z' };
+    const res = await handleViewer('octo', 'repo', { gallery: async () => snapshot });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a live row analysed after the snapshot build wins', async () => {
+    const old = sampleAnalysis('Octo', 'Repo', 'd'.repeat(40));
+    await putCached(old, NOW); // 2026-11-16
+    const snapshot = { ...sampleAnalysis(), builtAt: '2026-11-10T12:00:00.000Z' };
+    const res = await handleViewer('octo', 'repo', { gallery: async () => snapshot });
+    expect((await res.json()).source).toBe('live');
+  });
+
+  it('a slow database read falls back to the snapshot after the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      setDb({ query: () => new Promise(() => undefined) });
+      const pending = handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+      await vi.advanceTimersByTimeAsync(CURATED_READ_TIMEOUT_MS + 10);
+      const res = await pending;
+      expect((await res.json()).source).toBe('gallery');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a live row older than the snapshot is ignored', async () => {
+    await putCached(
+      sampleAnalysis('Octo', 'Repo', 'c'.repeat(40)),
+      new Date('2024-01-01T00:00:00Z'),
+    );
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a row that fails validation falls back to the snapshot', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    await t.pg.query(`UPDATE analyses SET analysis = '{"broken":true}'::jsonb`);
+    const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
+    expect(res.status).toBe(200);
+    expect((await res.json()).source).toBe('gallery');
+  });
+
+  it('a database failure falls back to the snapshot silently', async () => {
     setDb({
       query: async () => {
-        throw new Error('no database read expected');
+        throw new Error('database down');
       },
     });
     const res = await handleViewer('octo', 'repo', { gallery: async () => sampleAnalysis() });
@@ -154,5 +229,85 @@ describe('readGallery', () => {
     expect(await readGallery('..', 'x', dir)).toBeNull();
     expect(await readGallery('octo', '../Octo__Repo', dir)).toBeNull();
     expect(await readGallery('octo', 'repo', join(dir, 'missing'))).toBeNull();
+  });
+});
+
+describe('GET /api/analysis/:owner/:name?v=<job id> (versioned reload)', () => {
+  const JOB = '11111111-1111-4111-8111-111111111111';
+  const url = (q: string) => `http://localhost/api/analysis/octo/repo${q}`;
+  const ok = async () => true;
+
+  it('serves the same body and cache header for a verified version, keyed only by the URL', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    const plain = await handleViewer('octo', 'repo', { jobDone: ok }, url(''));
+    const versioned = await handleViewer('octo', 'repo', { jobDone: ok }, url(`?v=${JOB}`));
+    expect(versioned.status).toBe(200);
+    expect(versioned.headers.get('cache-control')).toBe(VIEWER_CACHE);
+    expect(await versioned.text()).toBe(await plain.text());
+  });
+
+  it('checks the version against a finished job of this repo, lower-cased', async () => {
+    const jobDone = vi.fn(ok);
+    await handleViewer('Octo', 'Repo', { jobDone, gallery: async () => null }, url(`?v=${JOB}`));
+    expect(jobDone).toHaveBeenCalledWith(JOB, 'octo', 'repo');
+  });
+
+  it.each([
+    ['an unknown job', async () => false],
+    [
+      'a failing job lookup',
+      async () => {
+        throw new Error('db down');
+      },
+    ],
+  ])(
+    'redirects %s to the canonical URL with a short cache, before any analysis read',
+    async (_n, jobDone) => {
+      const gallery = vi.fn(async () => null);
+      const res = await handleViewer('octo', 'repo', { jobDone, gallery }, url(`?v=${JOB}`));
+      expect(res.status).toBe(308);
+      expect(res.headers.get('location')).toBe('/api/analysis/octo/repo');
+      expect(res.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=60');
+      expect(gallery).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['junk', '?v=abc'],
+    ['an oversize value', `?v=${JOB}${JOB}`],
+    ['upper case', '?v=AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'],
+    ['a second version', `?v=${JOB}&v=${JOB}`],
+    ['an extra parameter', `?v=${JOB}&x=1`],
+    ['another parameter', '?x=1'],
+    ['an empty version', '?v='],
+    ['a bare question mark', '?'],
+  ])('redirects %s with the long cache and never looks the job up', async (_n, q) => {
+    const jobDone = vi.fn(ok);
+    const gallery = vi.fn(async () => null);
+    const res = await handleViewer('octo', 'repo', { jobDone, gallery }, url(q));
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe('/api/analysis/octo/repo');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=86400');
+    expect(jobDone).not.toHaveBeenCalled();
+    expect(gallery).not.toHaveBeenCalled();
+  });
+
+  it('uses the real jobs table by default: a finished job of the repo verifies, others redirect', async () => {
+    await putCached(sampleAnalysis('Octo', 'Repo'), NOW);
+    const { id } = await createOrReuseJob('octo', 'repo', NOW);
+    const get = (v: string) =>
+      viewerRoute.GET(new Request(url(`?v=${v}`)), {
+        params: Promise.resolve({ owner: 'octo', name: 'repo' }),
+      });
+    expect((await get(id)).status).toBe(308); // still queued
+    await setJobPhase(id, 'done');
+    expect((await get(id)).status).toBe(200);
+    expect((await get(JOB)).status).toBe(308); // unknown job
+  });
+
+  it('a verified version on a not-analysed repo is still an uncached 404', async () => {
+    const res = await handleViewer('octo', 'repo', { jobDone: ok }, url(`?v=${JOB}`));
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 });
