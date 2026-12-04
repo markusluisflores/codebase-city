@@ -13,7 +13,7 @@ Paste a public GitHub repo URL and get a 3D city plus a 2D treemap of its files.
 
 ## Run it locally (PowerShell)
 
-Needs Node 22.12 or newer (CI runs 22) and git.
+Needs Node 22.22.2 or newer on 22, 24.15 or newer on 24, or Node 26 or newer (CI runs 22) and git.
 
 ```powershell
 npm ci
