@@ -17,8 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$filePath = ($env:CLAUDE_TOOL_INPUT | ConvertFrom-Json).file_path; if ($filePath) { npx prettier --write --ignore-unknown $filePath }; exit 0",
-            "shell": "powershell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .claude/hooks/prettier-file.ps1",
             "statusMessage": "Formatting..."
           }
         ]
