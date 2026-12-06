@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { canUseWebGL } from '@/lib/a11y';
 import type { Analysis } from '@/lib/analysis/types';
 import { cityLayout } from '@/lib/layout/city';
@@ -51,6 +51,21 @@ const MODE_LABEL: Record<ColourMode, string> = {
 
 type View = '3d' | '2d';
 
+// Keep in step with the max-width in viewer.module.css: below it the panels are a bottom sheet.
+const PHONE_QUERY = '(max-width: 760px)';
+
+function subscribePhone(onChange: () => void) {
+  if (typeof window.matchMedia !== 'function') return () => {};
+  const mq = window.matchMedia(PHONE_QUERY);
+  mq.addEventListener('change', onChange);
+  return () => mq.removeEventListener('change', onChange);
+}
+const phoneNow = () =>
+  typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches;
+
+const FOCUSABLE =
+  'a[href], button:not(:disabled), summary, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
 /** The viewer for one stored analysis: top bar, report card, canvas with legend and picker, details. */
 export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   const { repo, window: win, files, districts, report, stats } = analysis;
@@ -66,6 +81,10 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   const city = useRef<CityCanvasHandle>(null);
   const main = useRef<HTMLElement>(null);
   const sheetButton = useRef<HTMLButtonElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  // The sheet is a modal dialog only where it is a sheet; on wide screens the panels are plain sidebars.
+  const phone = useSyncExternalStore(subscribePhone, phoneNow, () => false);
+  const modal = phone && sheetOpen;
 
   // A route change lands on the main region, so keyboard and screen-reader users start in the content.
   useEffect(() => {
@@ -114,17 +133,48 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
     [byPath, mode, ctx],
   );
   // Escape closes the phone sheet wherever focus is (after a tap on the canvas it stays on <main>)
-  // and hands focus back to the button that opens it.
+  // and hands focus back to the button that opens it. Escape in the search box belongs to the search
+  // box (it closes its list), so it is ignored here.
   useEffect(() => {
     if (!sheetOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (e.target instanceof Element && e.target.closest('[role="combobox"]')) return;
       setSheetOpen(false);
       sheetButton.current?.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [sheetOpen]);
+
+  // Modal: focus moves in when the sheet opens. Closing hands it back to the trigger when it would
+  // otherwise be lost (inside the now-inert sheet, or dropped to the page).
+  const wasModal = useRef(false);
+  useEffect(() => {
+    if (modal && !wasModal.current) sheet.current?.focus({ preventScroll: true });
+    if (!modal && wasModal.current) {
+      const a = document.activeElement;
+      if (a === document.body || sheet.current?.contains(a)) sheetButton.current?.focus();
+    }
+    wasModal.current = modal;
+  }, [modal]);
+
+  // Tab stays inside the open sheet.
+  const trapTab = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!modal || e.key !== 'Tab') return;
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || !last) return;
+    const a = document.activeElement;
+    if (e.shiftKey && (a === first || a === e.currentTarget)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && a === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   const selectedFile = selectedPath === null ? null : (byPath.get(selectedPath) ?? null);
   // Arcs for the selected file only; none when nothing is selected.
@@ -138,8 +188,10 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   }, []);
 
   const onCitySelect = useCallback((hit: CityHit | null) => {
-    if (hit === null) setSelectedPath(null);
-    else if (hit.kind === 'building') {
+    if (hit === null) {
+      setSelectedPath(null);
+      setSheetOpen(false);
+    } else if (hit.kind === 'building') {
       setSelectedPath(hit.path);
       setSheetOpen(true);
     }
@@ -207,6 +259,15 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
         {selectedPath === null ? '' : `Selected ${selectedPath}`}
       </p>
 
+      {/* Phones only (hidden by CSS elsewhere): a tap outside the sheet closes it. Not a control for
+          keyboard or screen-reader users; they have Escape and the trigger. */}
+      <div
+        className={s.scrim}
+        data-scrim
+        data-open={sheetOpen}
+        aria-hidden="true"
+        onClick={() => setSheetOpen(false)}
+      />
       <div className={s.panels} data-open={sheetOpen}>
         <button
           ref={sheetButton}
@@ -217,21 +278,36 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
         >
           {sheetOpen ? 'Hide report card and details' : 'Show report card and details'}
         </button>
-        <ReportCard report={report} selectedPath={selectedPath} onSelect={select}>
-          <FolderList
-            folders={folders}
-            chosenPath={chosenFolder}
-            onPreview={setPreviewFolder}
-            onChoose={chooseFolder}
+        <div
+          ref={sheet}
+          className={s.sheet}
+          data-sheet
+          data-open={sheetOpen}
+          tabIndex={-1}
+          role={modal ? 'dialog' : undefined}
+          aria-modal={modal ? 'true' : undefined}
+          aria-label={modal ? 'Report card and details' : undefined}
+          // A closed sheet is out of the tab order and the accessibility tree (CSS visibility does the
+          // same once its exit transition ends; inert acts at once).
+          inert={phone && !sheetOpen}
+          onKeyDown={trapTab}
+        >
+          <ReportCard report={report} selectedPath={selectedPath} onSelect={select}>
+            <FolderList
+              folders={folders}
+              chosenPath={chosenFolder}
+              onPreview={setPreviewFolder}
+              onChoose={chooseFolder}
+            />
+          </ReportCard>
+          <DetailsPanel
+            file={selectedFile}
+            selectedPath={selectedPath}
+            repo={repo}
+            headSha={repo.headSha}
+            now={win.to}
           />
-        </ReportCard>
-        <DetailsPanel
-          file={selectedFile}
-          selectedPath={selectedPath}
-          repo={repo}
-          headSha={repo.headSha}
-          now={win.to}
-        />
+        </div>
       </div>
 
       <main id="main" ref={main} tabIndex={-1} className={s.canvas}>
@@ -260,7 +336,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
               tooltipText={treemapText}
               onSelect={(path) => {
                 setSelectedPath(path);
-                if (path !== null) setSheetOpen(true);
+                setSheetOpen(path !== null);
               }}
             />
           )}

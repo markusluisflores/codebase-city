@@ -192,8 +192,14 @@
 }
 
 /* The two asides sit in the grid on desktop and in one sheet on phones. */
-.panels {
+.panels,
+.sheet {
   display: contents;
+}
+
+/* Phones only; see the media query. */
+.scrim {
+  display: none;
 }
 
 .left,
@@ -589,41 +595,123 @@
     right: auto;
   }
 
+  /* The bar that stays on screen: the trigger, with room under it for the home indicator. The sheet
+     slides up from behind it. */
   .panels {
-    display: flex;
-    flex-direction: column;
+    display: block;
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 10;
-    max-height: 60dvh;
+    padding-bottom: env(safe-area-inset-bottom);
     background: var(--surface);
     border-top: 1px solid var(--border);
-    border-radius: 12px 12px 0 0;
   }
 
   .sheetButton {
+    position: relative;
+    z-index: 1;
     display: block;
+    width: 100%;
+    min-height: 44px;
     padding: 12px;
     text-align: center;
     font-weight: 500;
+    background: var(--surface);
   }
 
-  .panels[data-open='false'] > .left,
-  .panels[data-open='false'] > .right {
-    display: none;
+  /* One scroller for both panels. Closed: pushed down behind the bar and hidden. Closing delays the
+     switch to hidden until the exit ends; opening gives visibility a duration (not a delay), which
+     reads as visible from the first frame. */
+  .sheet {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    max-height: 60dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    border-radius: 12px 12px 0 0;
+    transform: translateY(100%);
+    visibility: hidden;
+    transition:
+      transform var(--dur-exit) var(--ease-out),
+      visibility 0s linear var(--dur-exit);
+  }
+
+  .sheet:focus {
+    outline: none;
+  }
+
+  .sheet[data-open='true'] {
+    transform: translateY(0);
+    visibility: visible;
+    transition:
+      transform var(--dur-base) var(--ease-out),
+      visibility var(--dur-base) linear;
+  }
+
+  /* Dims the canvas while the sheet is open; a tap on it closes the sheet. */
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 9;
+    background: rgb(0 0 0 / 0.5);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--dur-exit) ease,
+      visibility 0s linear var(--dur-exit);
+  }
+
+  .scrim[data-open='true'] {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity var(--dur-base) ease,
+      visibility var(--dur-base) linear;
   }
 
   .left,
   .right {
     border: 0;
-    flex: none;
-    max-height: 30dvh;
+    overflow-y: visible;
+  }
+
+  /* 44px touch targets. */
+  .entry,
+  .folderRow,
+  .toggle button,
+  .picker select,
+  .search input,
+  .link,
+  .foldersSummary {
+    min-height: 44px;
+  }
+
+  .entry,
+  .folderRow {
+    display: flex;
+    align-items: center;
+  }
+
+  .link {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .foldersSummary {
+    display: flex;
+    align-items: center;
   }
 
   .overlay {
-    bottom: 56px;
+    bottom: calc(56px + env(safe-area-inset-bottom));
   }
 }
 
