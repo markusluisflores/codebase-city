@@ -605,6 +605,9 @@
     bottom: 0;
     z-index: 10;
     padding-bottom: env(safe-area-inset-bottom);
+    /* Cover the notch in landscape: the fixed bar ignores the body's own side padding. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
     background: var(--surface);
     border-top: 1px solid var(--border);
   }
@@ -633,6 +636,9 @@
     max-height: 60dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* Absolute, so it is positioned from .panels' padding edge and ignores that padding. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
     background: var(--surface);
     border-top: 1px solid var(--border);
     border-radius: 12px 12px 0 0;
@@ -645,6 +651,29 @@
 
   .sheet:focus {
     outline: none;
+  }
+
+  /* Rendered only while the sheet is a dialog. Sticky, so it stays in reach as the sheet scrolls. */
+  .sheetClose {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: block;
+    min-width: 44px;
+    min-height: 44px;
+    margin-left: auto;
+    padding: 0 16px;
+    font: inherit;
+    font-weight: 500;
+    color: var(--muted);
+    background: var(--surface);
+    border: 0;
+    border-radius: 0 12px 0 0;
+    cursor: pointer;
+  }
+
+  .sheetClose:active {
+    color: var(--text);
   }
 
   .sheet[data-open='true'] {
@@ -718,6 +747,7 @@
 }
 
 .sheetButton:focus-visible,
+.sheetClose:focus-visible,
 .entry:focus-visible,
 .folderRow:focus-visible,
 .foldersSummary:focus-visible,

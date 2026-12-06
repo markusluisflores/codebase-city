@@ -23,13 +23,28 @@ vi.mock('@/components/CityCanvas', () => ({
 }));
 vi.mock('@/components/TreemapView', () => ({ TreemapView: () => <div data-testid="treemap" /> }));
 
+// A matchMedia whose answer can change, the way a rotation or a window resize changes it.
+let phoneNow = true;
+const mqListeners = new Set<() => void>();
 function stubPhone(matches: boolean) {
+  phoneNow = matches;
+  mqListeners.clear();
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches,
+    get matches() {
+      return phoneNow;
+    },
     media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (_: string, fn: () => void) => mqListeners.add(fn),
+    removeEventListener: (_: string, fn: () => void) => {
+      mqListeners.delete(fn);
+    },
   }));
+}
+function crossBreakpoint(toPhone: boolean) {
+  act(() => {
+    phoneNow = toPhone;
+    for (const fn of [...mqListeners]) fn();
+  });
 }
 
 beforeEach(() => {
@@ -138,5 +153,73 @@ describe('phone bottom sheet', () => {
     await userEvent.keyboard('{Escape}');
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger());
+  });
+
+  describe('Close button', () => {
+    const closeButton = () => screen.queryByRole('button', { name: 'Close report and details' });
+
+    it('is the first focusable element in the open dialog', async () => {
+      render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+      await userEvent.click(trigger());
+      const first = sheet().querySelector<HTMLElement>('button, a[href], summary, input')!;
+      expect(first).toBe(closeButton());
+      expect(sheet().contains(closeButton())).toBe(true);
+    });
+
+    it('closes the sheet and returns focus to the trigger', async () => {
+      render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+      await userEvent.click(trigger());
+      await userEvent.click(closeButton()!);
+      expect(trigger().getAttribute('aria-expanded')).toBe('false');
+      expect(sheet().hasAttribute('inert')).toBe(true);
+      expect(document.activeElement).toBe(trigger());
+    });
+
+    it('is not rendered while the sheet is closed or on a wide screen', async () => {
+      render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+      expect(closeButton()).toBeNull();
+      cleanup();
+      stubPhone(false);
+      render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+      await userEvent.click(trigger());
+      expect(closeButton()).toBeNull();
+    });
+  });
+
+  describe('crossing the breakpoint with the sheet open', () => {
+    it('closes the sheet and moves focus to <main>, because the trigger is hidden on wide', async () => {
+      render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+      await userEvent.click(trigger());
+      expect(sheet().contains(document.activeElement)).toBe(true);
+      crossBreakpoint(false);
+      expect(trigger().getAttribute('aria-expanded')).toBe('false');
+      expect(sheet().getAttribute('role')).toBeNull();
+      expect(document.activeElement).toBe(document.getElementById('main'));
+    });
+
+    it('does not reopen when the layout returns to a phone', async () => {
+      render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+      await userEvent.click(trigger());
+      crossBreakpoint(false);
+      crossBreakpoint(true);
+      expect(trigger().getAttribute('aria-expanded')).toBe('false');
+      expect(sheet().getAttribute('role')).toBeNull();
+      expect(sheet().hasAttribute('inert')).toBe(true);
+    });
+
+    it('leaves focus alone when the sheet is closed', async () => {
+      render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+      const other = screen.getByRole('combobox', { name: /search files/i });
+      other.focus();
+      crossBreakpoint(false);
+      expect(document.activeElement).toBe(other);
+    });
+
+    it('stops listening on unmount', () => {
+      const { unmount } = render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+      expect(mqListeners.size).toBeGreaterThan(0);
+      unmount();
+      expect(mqListeners.size).toBe(0);
+    });
   });
 });

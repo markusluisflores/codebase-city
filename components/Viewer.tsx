@@ -148,16 +148,34 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   }, [sheetOpen]);
 
   // Modal: focus moves in when the sheet opens. Closing hands it back to the trigger when it would
-  // otherwise be lost (inside the now-inert sheet, or dropped to the page).
+  // otherwise be lost (inside the now-inert sheet, or dropped to the page). If the layout went wide
+  // with the sheet open, focus goes to <main>: the trigger is hidden there and cannot take it.
   const wasModal = useRef(false);
   useEffect(() => {
     if (modal && !wasModal.current) sheet.current?.focus({ preventScroll: true });
     if (!modal && wasModal.current) {
       const a = document.activeElement;
-      if (a === document.body || sheet.current?.contains(a)) sheetButton.current?.focus();
+      if (a === document.body || sheet.current?.contains(a))
+        (phone ? sheetButton.current : main.current)?.focus();
     }
     wasModal.current = modal;
-  }, [modal]);
+  }, [modal, phone]);
+
+  // Going wide with the sheet open closes it, so it does not reopen when the layout comes back.
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(PHONE_QUERY);
+    const onChange = () => {
+      if (!mq.matches) setSheetOpen(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const closeSheet = () => {
+    setSheetOpen(false);
+    sheetButton.current?.focus();
+  };
 
   // Tab stays inside the open sheet.
   const trapTab = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -296,6 +314,16 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
           inert={phone && !sheetOpen}
           onKeyDown={trapTab}
         >
+          {modal ? (
+            <button
+              type="button"
+              className={s.sheetClose}
+              aria-label="Close report and details"
+              onClick={closeSheet}
+            >
+              Close
+            </button>
+          ) : null}
           <ReportCard report={report} selectedPath={selectedPath} onSelect={select}>
             <FolderList
               folders={folders}
