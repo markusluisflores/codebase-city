@@ -20,7 +20,7 @@ export function AnalyseProgress({ step, visibleMessage }: { step: Step; visibleM
         {visibleMessage ?? announce}
       </div>
       {step.kind === 'running' || step.kind === 'done' ? (
-        <ol className={s.phases} aria-label="Analysis progress">
+        <ol className={`${s.phases} appear`} aria-label="Analysis progress">
           {JOB_PHASES.map((p, i) => (
             <li
               key={p}

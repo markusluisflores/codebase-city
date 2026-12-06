@@ -77,9 +77,39 @@ describe('AnalyseGate on the home page', () => {
     expect(screen.getByText(/needs a demo password/i)).toBeTruthy();
   });
 
-  it('renders the locked entry straight away, before the status answer arrives', () => {
-    render(<AnalyseGate />);
+  it('holds a placeholder while the session is unknown, then shows the locked entry', async () => {
+    const { container } = render(<AnalyseGate />);
+    // Neither the locked button nor the repo form is shown before the first status answer.
+    expect(container.querySelector('[data-placeholder="true"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /analyse your own repo/i })).toBeNull();
+    expect(screen.queryByLabelText(/github repository/i)).toBeNull();
+    await flush();
+    expect(container.querySelector('[data-placeholder="true"]')).toBeNull();
     expect(screen.getByRole('button', { name: /analyse your own repo/i })).toBeTruthy();
+  });
+
+  it('keeps the live region in place while the placeholder shows', () => {
+    render(<AnalyseGate />);
+    expect(screen.getByRole('status')).toBeTruthy();
+  });
+
+  it('never renders the locked button and the repo form together', async () => {
+    unlocked = true;
+    render(<AnalyseGate />);
+    const both = () =>
+      screen.queryByRole('button', { name: /analyse your own repo/i }) !== null &&
+      screen.queryByLabelText(/github repository/i) !== null;
+    expect(both()).toBe(false);
+    await flush();
+    expect(screen.getByLabelText(/github repository/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /analyse your own repo/i })).toBeNull();
+    expect(both()).toBe(false);
+  });
+
+  it('fades the swapped content in', async () => {
+    const { container } = render(<AnalyseGate />);
+    await flush();
+    expect(container.querySelector('.appear')).not.toBeNull();
   });
 
   it('asks the status route with no-store, and treats a failed request as locked', async () => {

@@ -24,7 +24,7 @@ export interface ErrorStateProps {
 /** A failure the visitor can act on. Shows only our own message for the code (never a stack trace or raw server text). */
 export function ErrorState({ code, onRetry, retryLabel = 'Try again' }: ErrorStateProps) {
   return (
-    <div className={s.error} role="alert">
+    <div className={`${s.error} appear`} role="alert">
       <p>{messageFor(code)}</p>
       {onRetry ? (
         <button type="button" className={s.button} onClick={onRetry}>

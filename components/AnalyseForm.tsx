@@ -78,13 +78,25 @@ export function AnalyseForm({
             readOnly={busy} // not disabled: focus stays on the field while the job runs
             onChange={(e) => setRepo(e.target.value)}
           />
-          <button type="submit" className={s.button} disabled={busy || repo.trim() === ''}>
-            Analyse
+          <button
+            type="submit"
+            className={s.button}
+            disabled={busy || repo.trim() === ''}
+            data-empty={!busy && repo.trim() === '' ? 'true' : undefined}
+          >
+            {busy ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                Analysing…
+              </>
+            ) : (
+              'Analyse'
+            )}
           </button>
         </div>
       </form>
       {analysesLeft !== null ? (
-        <p className={s.note}>
+        <p className={s.note} aria-live="polite">
           {analysesLeft === 1 ? '1 analysis left today' : `${analysesLeft} analyses left today`}
         </p>
       ) : null}

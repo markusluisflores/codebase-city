@@ -118,7 +118,9 @@ export function AnalyseGate({
     // Until the first status answer, show nothing to type into: an already-unlocked visitor must not
     // see a password panel that then turns into the repo form mid-typing.
     body =
-      session.state === 'unknown' ? null : (
+      session.state === 'unknown' ? (
+        <div className={s.placeholderForRepo} data-placeholder="true" aria-hidden="true" />
+      ) : (
         <>
           <UnlockPanel
             submitLabel="Unlock and analyse"
@@ -128,6 +130,10 @@ export function AnalyseGate({
           {problem ? <ErrorState code={problem} /> : null}
         </>
       );
+  } else if (session.state === 'unknown') {
+    // Same room as the locked entry (the usual visitor), so the page below does not jump when the
+    // answer arrives and an unlocked visitor never sees the locked button flash first.
+    body = <div className={s.placeholder} data-placeholder="true" aria-hidden="true" />;
   } else {
     body = (
       <>
@@ -168,7 +174,12 @@ export function AnalyseGate({
       <div role="status" aria-live="polite" className={s.sr}>
         {announce}
       </div>
-      {body}
+      <div
+        key={session.state === 'unknown' ? 'unknown' : unlocked ? 'unlocked' : 'locked'}
+        className={`${s.gateBody} appear`}
+      >
+        {body}
+      </div>
     </div>
   );
 }

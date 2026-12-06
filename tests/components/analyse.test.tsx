@@ -36,6 +36,41 @@ async function submit(repo = 'octo/repo') {
   await flush();
 }
 
+describe('AnalyseForm: busy feedback', () => {
+  const JOB = '11111111-1111-4111-8111-111111111111';
+  it('shows an Analysing label with a hidden spinner while starting, and keeps the live text', async () => {
+    handler = () => new Promise<Response>(() => {}) as unknown as Response;
+    render(<AnalyseForm />);
+    await submit();
+    const button = screen.getByRole('button', { name: /analysing/i });
+    expect(button).toHaveProperty('disabled', true);
+    expect(button.querySelector('.spinner')!.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByRole('status').textContent).toBe('Starting the analysis.');
+    expect(screen.queryByRole('list', { name: /analysis progress/i })).toBeNull();
+  });
+
+  it('shows the phase list (fading in) while running, with the label still busy', async () => {
+    handler = (url) =>
+      url === '/api/analyze'
+        ? json({ status: 'job', id: JOB })
+        : json({ phase: 'cloning', errorCode: null, message: null });
+    render(<AnalyseForm />);
+    await submit();
+    expect(screen.getByRole('button', { name: /analysing/i })).toBeTruthy();
+    const list = screen.getByRole('list', { name: /analysis progress/i });
+    expect(list.className).toContain('appear');
+  });
+
+  it('marks the count live, and a disabled empty field says it is not a busy wait', async () => {
+    handler = (url) => json({ status: 'job', id: JOB, analysesLeft: 2 });
+    render(<AnalyseForm />);
+    const button = screen.getByRole('button', { name: 'Analyse' });
+    expect(button.getAttribute('data-empty')).toBe('true');
+    await submit();
+    expect(screen.getByText(/2 analyses left today/i).getAttribute('aria-live')).toBe('polite');
+  });
+});
+
 describe('AnalyseForm', () => {
   it('rejects a bad repo input without calling the API', async () => {
     handler = () => json({});
@@ -89,7 +124,7 @@ describe('AnalyseForm', () => {
     render(<AnalyseForm />);
     await submit();
     expect((screen.getByLabelText(/github repository/i) as HTMLInputElement).readOnly).toBe(true);
-    expect((screen.getByRole('button', { name: 'Analyse' }) as HTMLButtonElement).disabled).toBe(
+    expect((screen.getByRole('button', { name: /analysing/i }) as HTMLButtonElement).disabled).toBe(
       true,
     );
   });

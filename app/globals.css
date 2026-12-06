@@ -9,6 +9,13 @@
   --border: #2a3350;
   --accent: #fb923c;
   --cold: #6b7280;
+
+  /* Motion. Transitions use these durations and only opacity, transform and paint-only colours;
+     layout properties are never animated (tests/styles/motion.test.ts guards it). */
+  --dur-fast: 120ms; /* hover, press */
+  --dur-base: 200ms; /* appear, swap */
+  --dur-exit: 140ms; /* exit, for elements that stay mounted */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); /* enter */
 }
 
 *,
@@ -43,6 +50,39 @@ kbd {
   outline-offset: 2px;
 }
 
+/* Shared enter motion: fade in and rise 6px. Put it on content that mounts into reserved space, so
+   nothing around it moves. Opacity and transform only; the reduced-motion block below ends it at once. */
+.appear {
+  animation: appear var(--dur-base) var(--ease-out) both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* A small busy indicator for buttons. Decorative: always aria-hidden in the markup. The one other
+   keyframe besides pulse and appear, exempt from the token durations by name (a continuous loop). */
+.spinner {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 8px;
+  vertical-align: -0.15em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -50,6 +90,7 @@ kbd {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
