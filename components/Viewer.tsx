@@ -165,12 +165,14 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   const effectiveView: View = noWebGL ? '2d' : view;
 
   return (
-    <div className={s.shell}>
+    <div className={`${s.shell} appear`}>
       <header className={s.bar}>
         <Link href="/" className={s.brand}>
           Codebase City
         </Link>
-        <h1 className={s.repo}>{`${repo.owner}/${repo.name}`}</h1>
+        <h1 className={s.repo} title={`${repo.owner}/${repo.name}`}>
+          {`${repo.owner}/${repo.name}`}
+        </h1>
         <span className={s.analysed}>{`analysed on ${day} at ${shortSha(repo.headSha)}`}</span>
         <span className={s.spacer} />
         <div className={s.toggle} role="group" aria-label="View">
@@ -178,6 +180,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
             type="button"
             aria-pressed={effectiveView === '3d'}
             disabled={noWebGL}
+            title={noWebGL ? '3D needs WebGL, which this browser does not support' : undefined}
             onClick={() => setView('3d')}
           >
             3D
@@ -263,7 +266,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
           )}
         </div>
         {noWebGL ? (
-          <p className={s.notice} role="status">
+          <p className={`${s.notice} appear`} role="status">
             3D needs WebGL, which this browser has turned off or does not support, so the 2D treemap
             is shown instead.
           </p>

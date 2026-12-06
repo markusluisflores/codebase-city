@@ -61,6 +61,40 @@ describe('Viewer', () => {
     expect(screen.getByText(/analysed on 2024-03-09 at bbbbbbb/i)).toBeTruthy();
   });
 
+  it('gives the repo name a title and an ellipsis-safe element', () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    const h1 = screen.getByRole('heading', { level: 1 });
+    expect(h1.getAttribute('title')).toBe('octo/repo');
+  });
+
+  it('carries the motion class on the viewer shell, the legend and the details content', () => {
+    const { container } = render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    expect(container.firstElementChild!.className).toContain('appear');
+    expect(screen.getByRole('region', { name: 'Legend' }).className).toContain('appear');
+    expect(
+      screen.getByRole('complementary', { name: 'File details' }).querySelector('.appear'),
+    ).not.toBeNull();
+  });
+
+  it('fades the noWebGL notice in and explains the disabled 3D button', () => {
+    webgl.ok = false;
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    const notice = screen.getByText(/3D needs WebGL/i);
+    expect(notice.className).toContain('appear');
+    const three = screen.getByRole('button', { name: '3D' });
+    expect(three).toHaveProperty('disabled', true);
+    expect(three.getAttribute('title')).toMatch(/webgl/i);
+  });
+
+  it('remounts the details content when the selection changes, so it fades in again', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    const aside = screen.getByRole('complementary', { name: 'File details' });
+    const before = aside.querySelector('.appear');
+    await userEvent.type(screen.getByRole('combobox', { name: /search files/i }), 'readme');
+    await userEvent.click(screen.getAllByRole('option')[0]!);
+    expect(aside.querySelector('.appear')).not.toBe(before);
+  });
+
   it('toggles between the 3D city and the 2D treemap', async () => {
     render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
     expect(screen.getByTestId('city')).toBeTruthy();

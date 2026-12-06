@@ -1,8 +1,9 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { searchPaths } from '@/lib/viewer/model';
 import s from './viewer.module.css';
+import st from './states.module.css';
 
 export interface SearchBoxProps {
   paths: readonly string[];
@@ -18,6 +19,18 @@ export function SearchBox({ paths, onSelect }: SearchBoxProps) {
   const results = useMemo(() => searchPaths(paths, query), [paths, query]);
   const showList = open && results.length > 0;
   const showEmpty = open && query.trim() !== '' && results.length === 0;
+
+  // Keep the active row in view when the arrow keys move past the list's edge. `nearest` does nothing
+  // for a row that is already visible, so a hover on a visible row never scrolls the list.
+  useEffect(() => {
+    if (showList) document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [id, active, showList]);
+
+  const announcement = showEmpty
+    ? 'No files match.'
+    : showList
+      ? `${results.length} matching ${results.length === 1 ? 'file' : 'files'}`
+      : '';
 
   const choose = (path: string) => {
     onSelect(path);
@@ -63,7 +76,12 @@ export function SearchBox({ paths, onSelect }: SearchBoxProps) {
         }}
       />
       {showList ? (
-        <ul id={`${id}-list`} role="listbox" aria-label="Matching files" className={s.results}>
+        <ul
+          id={`${id}-list`}
+          role="listbox"
+          aria-label="Matching files"
+          className={`${s.results} appear`}
+        >
           {results.map((path, i) => (
             <li
               key={path}
@@ -72,6 +90,9 @@ export function SearchBox({ paths, onSelect }: SearchBoxProps) {
               aria-selected={i === active}
               // Keep focus in the input so the list does not close before the click lands.
               onMouseDown={(e) => e.preventDefault()}
+              // Hover moves the highlight, so the row under the mouse is the row a click picks.
+              // Mouse move, not enter: a list that scrolls under a still mouse must not steal it.
+              onMouseMove={() => active !== i && setActive(i)}
               onClick={() => choose(path)}
             >
               {path}
@@ -79,11 +100,11 @@ export function SearchBox({ paths, onSelect }: SearchBoxProps) {
           ))}
         </ul>
       ) : null}
-      {showEmpty ? (
-        <div role="status" className={s.empty}>
-          No files match.
-        </div>
-      ) : null}
+      {/* One live region that stays in the tree, so a change of text is announced. It is the visible
+          "No files match" box when empty and visually hidden when it carries the result count. */}
+      <div role="status" aria-live="polite" className={showEmpty ? s.empty : st.sr}>
+        {announcement}
+      </div>
     </div>
   );
 }

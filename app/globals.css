@@ -53,7 +53,7 @@ kbd {
 /* Shared enter motion: fade in and rise 6px. Put it on content that mounts into reserved space, so
    nothing around it moves. Opacity and transform only; the reduced-motion block below ends it at once. */
 .appear {
-  animation: appear var(--dur-base) var(--ease-out) both;
+  animation: appear var(--dur-base) var(--ease-out) backwards;
 }
 
 @keyframes appear {

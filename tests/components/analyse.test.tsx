@@ -62,7 +62,7 @@ describe('AnalyseForm: busy feedback', () => {
   });
 
   it('marks the count live, and a disabled empty field says it is not a busy wait', async () => {
-    handler = (url) => json({ status: 'job', id: JOB, analysesLeft: 2 });
+    handler = () => json({ status: 'job', id: JOB, analysesLeft: 2 });
     render(<AnalyseForm />);
     const button = screen.getByRole('button', { name: 'Analyse' });
     expect(button.getAttribute('data-empty')).toBe('true');

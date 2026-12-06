@@ -60,6 +60,7 @@ describe('ThinHistoryNote', () => {
   it('names the commit count and only shows when thin', () => {
     const { rerender } = render(<ThinHistoryNote thin mode="hotspot" commits={7} />);
     expect(screen.getByText(/only 7 commits/i)).toBeTruthy();
+    expect(screen.getByText(/only 7 commits/i).className).toContain('appear');
     rerender(<ThinHistoryNote thin={false} mode="hotspot" commits={7} />);
     expect(screen.queryByText(/thin history/i)).toBeNull();
     rerender(<ThinHistoryNote thin mode="hotspot" commits={1} />);

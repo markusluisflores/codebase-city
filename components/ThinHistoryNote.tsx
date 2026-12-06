@@ -16,7 +16,7 @@ export interface ThinHistoryNoteProps {
 export function ThinHistoryNote({ thin, mode, commits }: ThinHistoryNoteProps) {
   if (!thin || !HISTORY_MODES.includes(mode)) return null;
   return (
-    <p className={s.note}>
+    <p className={`${s.note} appear`}>
       {`Thin history: only ${commits} ${commits === 1 ? 'commit' : 'commits'} in the 24-month window, so these colours are rough.`}
     </p>
   );

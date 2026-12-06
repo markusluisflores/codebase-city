@@ -103,7 +103,9 @@
   color: var(--muted);
 }
 
-/* Skeleton: a grey grid that pulses; the pulse stops under reduced motion (globals.css). */
+/* Skeleton: a grey grid that pulses; the pulse stops under reduced motion (globals.css).
+   The columns, the bar height (about 55px: the toggle button plus the bar's padding and border) and the
+   canvas area follow .shell in viewer.module.css, so the viewer replaces it without anything moving. */
 .skeleton {
   display: grid;
   grid-template-columns: 290px minmax(0, 1fr) 310px;
@@ -120,7 +122,7 @@
 
 .skelBar {
   grid-column: 1 / -1;
-  height: 48px;
+  height: 55px;
 }
 
 .skelCanvas {
