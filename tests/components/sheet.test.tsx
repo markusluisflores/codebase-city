@@ -26,11 +26,9 @@ vi.mock('@/components/TreemapView', () => ({ TreemapView: () => <div data-testid
 // A matchMedia whose answer can change, the way a rotation or a window resize changes it.
 let phoneNow = true;
 const mqListeners = new Set<() => void>();
-const removed = vi.fn();
 function stubPhone(matches: boolean) {
   phoneNow = matches;
   mqListeners.clear();
-  removed.mockClear();
   vi.stubGlobal('matchMedia', (query: string) => ({
     get matches() {
       return phoneNow;
@@ -38,7 +36,6 @@ function stubPhone(matches: boolean) {
     media: query,
     addEventListener: (_: string, fn: () => void) => mqListeners.add(fn),
     removeEventListener: (_: string, fn: () => void) => {
-      removed();
       mqListeners.delete(fn);
     },
   }));

@@ -55,6 +55,9 @@ describe('phone sheet CSS', () => {
     const panels = /\.panels\s*\{[^}]*\}/s.exec(phone)?.[0] ?? '';
     expect(panels).toContain('padding-left: env(safe-area-inset-left)');
     expect(panels).toContain('padding-right: env(safe-area-inset-right)');
+    const sheet = /\.sheet\s*\{[^}]*\}/s.exec(phone)?.[0] ?? '';
+    expect(sheet).toContain('padding-left: env(safe-area-inset-left)');
+    expect(sheet).toContain('padding-right: env(safe-area-inset-right)');
     const globals = readFileSync(join(process.cwd(), 'app/globals.css'), 'utf8');
     const body = globals.match(/^body\s*\{[^}]*\}/gm)?.join(' ') ?? '';
     expect(body).toContain('padding-left: env(safe-area-inset-left)');
