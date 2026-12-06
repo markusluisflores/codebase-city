@@ -50,4 +50,26 @@ describe('phone sheet CSS', () => {
     expect(a).toBeGreaterThanOrEqual(0.4);
     expect(a).toBeLessThanOrEqual(0.6);
   });
+
+  it('pads the fixed bar and the body by the left and right safe-area insets', () => {
+    const panels = /\.panels\s*\{[^}]*\}/s.exec(phone)?.[0] ?? '';
+    expect(panels).toContain('padding-left: env(safe-area-inset-left)');
+    expect(panels).toContain('padding-right: env(safe-area-inset-right)');
+    const globals = readFileSync(join(process.cwd(), 'app/globals.css'), 'utf8');
+    const body = globals.match(/^body\s*\{[^}]*\}/gm)?.join(' ') ?? '';
+    expect(body).toContain('padding-left: env(safe-area-inset-left)');
+    expect(body).toContain('padding-right: env(safe-area-inset-right)');
+  });
+
+  it('keeps the trigger hidden outside the phone block, so focus cannot land on it there', () => {
+    expect(css.slice(0, start)).toMatch(/\n\.sheetButton\s*\{\s*display: none;/);
+  });
+
+  it('gives the Close button a 44px target that stays in view while the sheet scrolls', () => {
+    const close = /\.sheetClose\s*\{[^}]*\}/s.exec(phone)?.[0] ?? '';
+    expect(close).toMatch(/min-height: 44px/);
+    expect(close).toMatch(/min-width: 44px/);
+    expect(close).toMatch(/position: sticky/);
+    expect(css.slice(0, start)).not.toMatch(/\.sheetClose\s*\{[^}]*display: block/s);
+  });
 });

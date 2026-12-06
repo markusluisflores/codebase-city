@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Fira_Code, Fira_Sans } from 'next/font/google';
 import type { ReactNode } from 'react';
 import './globals.css';
@@ -21,6 +21,9 @@ export const metadata: Metadata = {
   title: 'Codebase City',
   description: 'A 3D city and treemap of a public GitHub repo, coloured by git-history signals.',
 };
+
+// viewport-fit=cover makes env(safe-area-inset-*) real on iOS; width and zoom keep their defaults.
+export const viewport: Viewport = { viewportFit: 'cover' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
