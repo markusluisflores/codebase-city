@@ -51,6 +51,8 @@ describe('GET /api/analysis/:owner/:name (public viewer lookup)', () => {
     expect(body).toMatchObject({ source: 'live', analysedAt: NOW.toISOString() });
     expect(body.analysis.repo.headSha).toBe('a'.repeat(40));
     expect(res.headers.get('cache-control')).toBe(VIEWER_CACHE);
+    // One minute: a re-analysis must reach a visitor quickly (the CDN still collapses repeat reads).
+    expect(VIEWER_CACHE).toBe('public, max-age=0, s-maxage=60');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
