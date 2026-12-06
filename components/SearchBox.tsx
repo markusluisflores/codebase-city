@@ -76,6 +76,7 @@ export function SearchBox({ paths, onSelect }: SearchBoxProps) {
             const path = results[active];
             if (path !== undefined) choose(path);
           } else if (e.key === 'Escape') {
+            // Closes the list only; the viewer's window handler ignores Escape from this field.
             setOpen(false);
           }
         }}
