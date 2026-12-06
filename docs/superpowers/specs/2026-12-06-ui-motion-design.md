@@ -88,3 +88,31 @@ Every UI task must invoke the `frontend-design` skill before writing components.
 - This docs PR (Routine, Light lane): one fresh Sonnet round, each fix re-checked by the resumed reviewer, 0 open BLOCKERs; merged by Markus before PR 1 starts.
 - PRs 1 and 2 (Standard tier, Full lane): two fresh rounds, findings re-checked by the resumed original reviewer. No auth, session or API change, so no security review is required; the unlock and password UI text changes are cosmetic.
 - Hand checks owed by Markus after merge: keyboard, screen reader, a real phone, reduced-motion setting on, and frame rate with the 3D scene running. My browser pane cannot draw WebGL, so none of the motion over the canvas is verified by me.
+
+## PR 3: sheet follow-ups (branch `feat/ui-sheet-polish`)
+
+Three items the PR 2 reviewers deferred. All are phone-only; wide screens stay unchanged. Standard tier, Full lane, one implementation PR after this docs PR merges.
+
+1. Close button. A visible button inside the open dialog sheet (`components/Viewer.tsx`, `components/viewer.module.css`) with `aria-label="Close report and details"`, a target of at least 44 px, and the first focusable element in the dialog. It closes the sheet and restores focus to the trigger `.sheetButton` exactly as the existing close paths do. It is rendered only while the sheet is modal (`phone && sheetOpen`), so it is absent on a wide layout. It stays in view while the sheet scrolls (`position: sticky` at the top of the sheet scroller, or outside the scroller). Styling goes through the `frontend-design` skill; no new keyframes.
+2. `viewport-fit=cover`. `app/layout.tsx` exports `viewport = { viewportFit: 'cover' }` (default width and initial scale kept; zoom stays enabled), so `env(safe-area-inset-bottom)` returns a real value on iOS. Because content can then run under the notch in landscape, `app/globals.css` adds `padding-left: env(safe-area-inset-left)` and `padding-right: env(safe-area-inset-right)` on `body`. The phone `.panels` bar is `position: fixed; left: 0; right: 0`, so body padding does not move it; it gets the same two `env()` paddings in the phone block.
+3. Breakpoint crossing. When the layout crosses the 760 px breakpoint while the sheet is open, the sheet closes (phone to wide) and `sheetOpen` is reset, instead of leaving it to reopen when the user returns. The trigger `.sheetButton` is `display: none` on a wide layout and cannot take focus, so focus goes to `<main>` (it has `tabIndex={-1}`) when it would otherwise be lost (on `body` or inside the sheet). The existing modal-exit effect in `Viewer.tsx`, which focuses the trigger, is changed to fall back to `<main>` when the trigger is not visible. The detection uses the matchMedia subscription the sheet already uses. Out of scope: a selection made on a wide layout still sets `sheetOpen`, so shrinking to a phone can open the sheet; item 3 clears `sheetOpen` on phone to wide, and that covers the case where the sheet was open when the user left the phone layout.
+
+### Decisions (PR 3)
+
+| Question | Chosen | Why | Tradeoff accepted |
+|---|---|---|---|
+| Q5 how a touch screen-reader user leaves the sheet | A visible Close button inside the dialog | Scrim tap and Escape are not reachable for touch screen-reader users; the dialog needs an in-dialog exit | One more control in the sheet; its 44 px height takes a little room |
+| Q6 bottom padding on iOS | `viewport-fit=cover` plus side safe-area padding on `body` | `env(safe-area-inset-bottom)` is 0 without `cover`, so the PR 2 bottom padding does nothing on iOS | A site-wide change, but visible only in landscape on notched phones |
+| Q7 sheet open while the breakpoint is crossed | Close the sheet, reset `sheetOpen` and focus `<main>` (the trigger is hidden on wide) | Focus never sits on `body`, and the sheet does not reopen by surprise on return | The sheet closes if the user rotates; the alternative, preserving the open state, was rejected |
+
+### Tests (PR 3)
+
+- Close button: renders inside the open dialog as the first focusable element with the `aria-label`; a click closes the sheet and focus returns to `.sheetButton`; it is absent or hidden on a wide layout; a CSS-text test that its rule has `min-height` of at least 44 px.
+- Viewport: a test for the exported `viewport` object (`viewportFit: 'cover'`, no `userScalable` or `maximumScale`), importing `app/layout.tsx` with `next/font/google` mocked (Vitest runs in `node`, where the font import throws), or, if that proves awkward, exporting `viewport` from a font-free module and re-exporting it from the layout; a CSS-text test for the `env(safe-area-inset-left/right)` padding on `body`.
+- Breakpoint: with `matchMedia` mocked (jsdom has none), firing a change to wide while the sheet is open closes it, clears `sheetOpen` and focuses `<main>` (jsdom does not apply CSS modules, so the test asserts the target, and the hidden-trigger reason is covered by a CSS-text test that `.sheetButton` is `display: none` outside the phone block); a change while closed leaves focus alone; the listener is removed on unmount. Existing sheet, live-region and motion guard tests keep passing.
+
+### Review (PR 3)
+
+- This docs PR (Routine, Light lane): one fresh Sonnet round, each fix re-checked by the resumed reviewer.
+- The implementation PR: Standard tier, Full lane, two fresh Sonnet rounds. No auth, session or API change.
+- Hand checks owed by Markus: a real phone (sheet and Close button), landscape on a notched iPhone (side padding on every page), VoiceOver and TalkBack closing the sheet.
