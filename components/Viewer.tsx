@@ -162,7 +162,11 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   // Tab stays inside the open sheet.
   const trapTab = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!modal || e.key !== 'Tab') return;
-    const items = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    // Rows inside a closed <details> cannot take focus; only its summary can.
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {
+      const d = el.closest('details');
+      return !d || d.open || (el.tagName === 'SUMMARY' && el.parentElement === d);
+    });
     const first = items[0];
     const last = items[items.length - 1];
     if (!first || !last) return;

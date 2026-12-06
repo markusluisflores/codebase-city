@@ -622,8 +622,8 @@
   }
 
   /* One scroller for both panels. Closed: pushed down behind the bar and hidden. Closing delays the
-     switch to hidden until the exit ends; opening gives visibility a duration (not a delay), which
-     reads as visible from the first frame. */
+     switch to hidden until the exit ends; opening leaves visibility out of the transition list, so it
+     flips at once and the focus call that follows lands on a visible element. */
   .sheet {
     display: block;
     position: absolute;
@@ -650,9 +650,7 @@
   .sheet[data-open='true'] {
     transform: translateY(0);
     visibility: visible;
-    transition:
-      transform var(--dur-base) var(--ease-out),
-      visibility var(--dur-base) linear;
+    transition: transform var(--dur-base) var(--ease-out);
   }
 
   /* Dims the canvas while the sheet is open; a tap on it closes the sheet. */
@@ -672,9 +670,7 @@
   .scrim[data-open='true'] {
     opacity: 1;
     visibility: visible;
-    transition:
-      opacity var(--dur-base) ease,
-      visibility var(--dur-base) linear;
+    transition: opacity var(--dur-base) ease;
   }
 
   .left,

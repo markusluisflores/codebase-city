@@ -16,6 +16,10 @@ describe('phone sheet CSS', () => {
   it('delays the switch to hidden by the exit duration, and not the switch to visible', () => {
     expect(phone).toMatch(/visibility 0s linear var\(--dur-exit\)/);
     expect(phone).not.toMatch(/visibility 0s linear var\(--dur-(base|fast)\)/);
+    // Opening must not transition visibility at all: focus moves in on the same tick, and a
+    // visibility transition keeps the element hidden at its first frame.
+    for (const open of phone.matchAll(/\[data-open='true'\]\s*\{[^}]*\}/g))
+      expect(open[0]).not.toMatch(/transition:[^;]*visibility/);
   });
 
   it('has one scroller, with the safe-area inset on the bar', () => {

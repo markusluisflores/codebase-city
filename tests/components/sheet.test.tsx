@@ -97,15 +97,28 @@ describe('phone bottom sheet', () => {
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('traps Tab inside the open sheet', async () => {
+  it('traps Tab inside the open sheet, skipping folder rows hidden in the closed details', async () => {
     render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
     await userEvent.click(trigger());
-    const focusable = [...sheet().querySelectorAll<HTMLElement>('button, summary, a[href]')];
-    focusable[focusable.length - 1]!.focus();
+    const summary = sheet().querySelector('summary') as HTMLElement;
+    const first = sheet().querySelector('button') as HTMLElement;
+    // Nothing selected: the folders summary is the last thing that can take focus.
+    summary.focus();
     await userEvent.tab();
-    expect(document.activeElement).toBe(focusable[0]);
+    expect(document.activeElement).toBe(first);
     await userEvent.tab({ shift: true });
-    expect(document.activeElement).toBe(focusable[focusable.length - 1]);
+    expect(document.activeElement).toBe(summary);
+  });
+
+  it('includes folder rows once the details are open', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    await userEvent.click(trigger());
+    const details = sheet().querySelector('details') as HTMLDetailsElement;
+    details.open = true;
+    const rows = details.querySelectorAll<HTMLElement>('button');
+    rows[rows.length - 1]!.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(sheet().querySelector('button'));
   });
 
   it('Escape in the search box closes its list and leaves the sheet open', async () => {
