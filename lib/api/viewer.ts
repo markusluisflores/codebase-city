@@ -16,9 +16,11 @@ export interface ViewerDeps {
 
 /**
  * Cached for the CDN so the public path cannot be used to hammer the database: a stored analysis can be
- * 8 MB of jsonb that is parsed on every uncached read. A re-analysis shows up within the s-maxage.
+ * 8 MB of jsonb that is parsed on every uncached read. A re-analysis shows up within the s-maxage, so it
+ * is kept at one minute: the CDN still collapses repeat reads to about one database read a minute per
+ * region, and a visitor who opens a re-analysed repo is at most a minute behind.
  */
-export const VIEWER_CACHE = 'public, max-age=0, s-maxage=300';
+export const VIEWER_CACHE = 'public, max-age=0, s-maxage=60';
 // A miss is never cached: a visitor who analyses a small repo must see it as soon as the job is done.
 const MISS_CACHE = 'no-store';
 /** A curated repo's live-row read may not delay the showcase: past this the snapshot is served. */
