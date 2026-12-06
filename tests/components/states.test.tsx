@@ -69,6 +69,12 @@ describe('ThinHistoryNote', () => {
 });
 
 describe('loading, empty and retry states', () => {
+  it('the skeleton holds the re-analyse row, like the viewer does while the session is unknown', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    expect(screen.getByTestId('skeleton-strip')).toBeTruthy();
+  });
+
   it('renders a loading skeleton while the Analysis fetches', () => {
     vi.stubGlobal('fetch', () => new Promise(() => undefined));
     render(<ViewerLoader owner="octo" repo="repo" />);

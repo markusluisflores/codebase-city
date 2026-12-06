@@ -57,7 +57,7 @@
 }
 
 .button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 86%, white);
+  opacity: 0.88;
 }
 
 .button:active:not(:disabled),
@@ -109,7 +109,7 @@
 .skeleton {
   display: grid;
   grid-template-columns: 290px minmax(0, 1fr) 310px;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   height: 100dvh;
 }
 
@@ -123,6 +123,14 @@
 .skelBar {
   grid-column: 1 / -1;
   height: 55px;
+}
+
+/* The re-analyse row. The viewer holds this row open (61px) until it knows the visitor is locked. */
+.skelStrip {
+  grid-column: 1 / -1;
+  height: 61px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
 .skelCanvas {
