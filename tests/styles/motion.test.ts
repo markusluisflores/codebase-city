@@ -40,9 +40,9 @@ describe('motion rules', () => {
     }
   });
 
-  it('the only @keyframes besides the appear and spin helpers are named in the allow-list', () => {
+  it('the only @keyframes besides the appear, fade and spin helpers are named in the allow-list', () => {
     const names = all.flatMap(({ css }) => declarations(css, /@keyframes\s+([\w-]+)/g));
-    expect(names.sort()).toEqual(['appear', 'pulse', 'spin']);
+    expect(names.sort()).toEqual(['appear', 'fade', 'pulse', 'spin']);
   });
 
   it('animations use a token duration, except pulse and spin', () => {

@@ -165,7 +165,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   const effectiveView: View = noWebGL ? '2d' : view;
 
   return (
-    <div className={`${s.shell} appear`}>
+    <div className={`${s.shell} fade`}>
       <header className={s.bar}>
         <Link href="/" className={s.brand}>
           Codebase City

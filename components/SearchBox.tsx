@@ -5,6 +5,8 @@ import { searchPaths } from '@/lib/viewer/model';
 import s from './viewer.module.css';
 import st from './states.module.css';
 
+const SEARCH_LIMIT = 8; // the default of searchPaths, named here so the announcement can say it
+
 export interface SearchBoxProps {
   paths: readonly string[];
   onSelect: (path: string) => void;
@@ -16,20 +18,23 @@ export function SearchBox({ paths, onSelect }: SearchBoxProps) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
-  const results = useMemo(() => searchPaths(paths, query), [paths, query]);
+  const results = useMemo(() => searchPaths(paths, query, SEARCH_LIMIT), [paths, query]);
   const showList = open && results.length > 0;
   const showEmpty = open && query.trim() !== '' && results.length === 0;
 
   // Keep the active row in view when the arrow keys move past the list's edge. `nearest` does nothing
-  // for a row that is already visible, so a hover on a visible row never scrolls the list.
+  // for a fully visible row; a row only partly in view is scrolled just enough to show it.
   useEffect(() => {
     if (showList) document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' });
   }, [id, active, showList]);
 
+  // searchPaths stops at SEARCH_LIMIT, so a full list may be only the first few of many matches.
   const announcement = showEmpty
     ? 'No files match.'
     : showList
-      ? `${results.length} matching ${results.length === 1 ? 'file' : 'files'}`
+      ? results.length >= SEARCH_LIMIT
+        ? `Showing the first ${SEARCH_LIMIT} matching files`
+        : `${results.length} matching ${results.length === 1 ? 'file' : 'files'}`
       : '';
 
   const choose = (path: string) => {

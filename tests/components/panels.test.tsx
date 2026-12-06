@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { DetailsPanel } from '@/components/DetailsPanel';
 import { Legend } from '@/components/Legend';
 import { ReportCard } from '@/components/ReportCard';
@@ -166,12 +166,23 @@ describe('SearchBox', () => {
 
   it('scrolls the active row into view with block nearest', async () => {
     const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = scrollIntoView; // jsdom does not implement it
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = original;
+    });
     render(<SearchBox paths={['src/a.ts', 'src/b.ts']} onSelect={() => {}} />);
     await userEvent.type(screen.getByRole('combobox'), 'src/');
     scrollIntoView.mockClear();
     await userEvent.keyboard('{ArrowDown}');
     expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
+  });
+
+  it('says only the first matches are shown when the list is full', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `src/file${i}.ts`);
+    render(<SearchBox paths={many} onSelect={() => {}} />);
+    await userEvent.type(screen.getByRole('combobox'), 'src/');
+    expect(screen.getByRole('status').textContent).toBe('Showing the first 8 matching files');
   });
 
   it('announces the result count and "No files match" through one persistent live region', async () => {

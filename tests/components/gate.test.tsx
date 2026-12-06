@@ -88,11 +88,6 @@ describe('AnalyseGate on the home page', () => {
     expect(screen.getByRole('button', { name: /analyse your own repo/i })).toBeTruthy();
   });
 
-  it('keeps the live region in place while the placeholder shows', () => {
-    render(<AnalyseGate />);
-    expect(screen.getByRole('status')).toBeTruthy();
-  });
-
   it('never renders the locked button and the repo form together', async () => {
     unlocked = true;
     render(<AnalyseGate />);

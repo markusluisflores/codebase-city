@@ -63,6 +63,18 @@ kbd {
   }
 }
 
+/* Opacity-only variant for full-height shells: a translated 100dvh element would extend the page's
+   scrollable overflow and flash a scrollbar (the canvas would resize twice). */
+.fade {
+  animation: fade var(--dur-base) var(--ease-out) backwards;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
 /* A small busy indicator for buttons. Decorative: always aria-hidden in the markup. The one other
    keyframe besides pulse and appear, exempt from the token durations by name (a continuous loop). */
 .spinner {

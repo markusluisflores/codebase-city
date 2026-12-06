@@ -69,7 +69,7 @@ describe('Viewer', () => {
 
   it('carries the motion class on the viewer shell, the legend and the details content', () => {
     const { container } = render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
-    expect(container.firstElementChild!.className).toContain('appear');
+    expect(container.firstElementChild!.className).toContain('fade'); // opacity only: no transform on the 100dvh shell
     expect(screen.getByRole('region', { name: 'Legend' }).className).toContain('appear');
     expect(
       screen.getByRole('complementary', { name: 'File details' }).querySelector('.appear'),
