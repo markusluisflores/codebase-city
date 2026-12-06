@@ -90,6 +90,10 @@ export function useAnalyse({
         if (!res.ok) return setStep({ kind: 'error', code: codeOf(body) });
         if (body.phase === 'done') {
           setStep({ kind: 'done' });
+          // The job stored a new analysis, and the server already marked the home page stale. The
+          // browser keeps pages it fetched earlier (the home page behind the brand link is prefetched),
+          // so drop them too, or a client-side visit to `/` would show the card as it was.
+          routerRef.current.refresh();
           return finish(
             routerRef.current,
             target.current,

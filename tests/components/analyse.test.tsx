@@ -5,7 +5,8 @@ import { AnalyseForm } from '@/components/AnalyseForm';
 import { errorMessage } from '@/lib/errors';
 
 const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh }) }));
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>;
 let handler: Handler;
@@ -14,6 +15,7 @@ const calls: { url: string; init?: RequestInit }[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
   push.mockClear();
+  refresh.mockClear();
   calls.length = 0;
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     calls.push({ url, init });
@@ -114,6 +116,38 @@ describe('AnalyseForm', () => {
     expect(screen.getByRole('status').textContent).toMatch(/step 4 of 4/i);
     await advance(2000);
     expect(push).toHaveBeenCalledWith('/r/octo/repo');
+  });
+
+  it('drops the browser-cached pages before opening the viewer when a job finishes', async () => {
+    const phases = ['queued', 'done'];
+    let n = 0;
+    handler = (url) =>
+      url === '/api/analyze'
+        ? json({ status: 'job', id: '11111111-1111-4111-8111-111111111111' })
+        : json({ phase: phases[Math.min(n++, phases.length - 1)], errorCode: null, message: null });
+    render(<AnalyseForm />);
+    await submit();
+    await advance(2000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith('/r/octo/repo');
+    expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]!);
+  });
+
+  it('does not drop the browser cache when the job fails', async () => {
+    handler = (url) =>
+      url === '/api/analyze'
+        ? json({ status: 'job', id: '11111111-1111-4111-8111-111111111111' })
+        : json({ phase: 'failed', errorCode: 'clone_failed', message: 'x' });
+    render(<AnalyseForm />);
+    await submit();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('does not drop the browser cache on a cached answer (nothing was stored)', async () => {
+    handler = () => json({ status: 'cached', source: 'gallery', owner: 'Octo', name: 'Repo' });
+    render(<AnalyseForm />);
+    await submit('https://github.com/Octo/Repo');
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('disables the form while busy', async () => {

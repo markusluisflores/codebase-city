@@ -5,7 +5,8 @@ import { ReanalyseStrip } from '@/components/ReanalyseStrip';
 import { errorMessage } from '@/lib/errors';
 
 const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh }) }));
 
 const JOB = '11111111-1111-4111-8111-111111111111';
 type Call = { url: string; method: string; body?: string };
@@ -20,6 +21,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 beforeEach(() => {
   vi.useFakeTimers();
   push.mockClear();
+  refresh.mockClear();
   calls.length = 0;
   unlocked = true;
   jobPhases = ['queued', 'cloning', 'reading_history', 'computing', 'done'];
@@ -241,6 +243,29 @@ describe('ReanalyseStrip: the cost note and the check', () => {
     await advance(2000);
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(push).not.toHaveBeenCalled();
+    // The home card changed on the server; the browser must not serve the home page it fetched earlier.
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not drop the browser cache when the re-analysis fails', async () => {
+    jobPhases = ['queued', 'failed'];
+    strip();
+    await flush();
+    await openDisclosure();
+    await confirm();
+    await advance(2000);
+    await advance(2000);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('does not drop the browser cache when the server answers cached', async () => {
+    analyze = () =>
+      json({ status: 'cached', owner: 'octo', name: 'repo', headSha: 'a1b2c3d4e5f6' });
+    strip();
+    await flush();
+    await openDisclosure();
+    await confirm();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('shows how many analyses are left when the server says so', async () => {
