@@ -292,8 +292,7 @@
   background: var(--bg);
 }
 
-.entry:active,
-.folderRow:active {
+.entry:active {
   background: var(--border);
 }
 
@@ -368,6 +367,11 @@
 
 .folderRow[aria-pressed='true'] {
   box-shadow: inset 2px 0 var(--accent);
+}
+
+/* After the hover and pressed rules: same specificity, so the later rule wins while the mouse is down. */
+.folderRow:active {
+  background: var(--border);
 }
 
 .folderName {

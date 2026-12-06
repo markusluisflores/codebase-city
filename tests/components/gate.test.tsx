@@ -108,8 +108,12 @@ describe('AnalyseGate on the home page', () => {
 
   it('fades the swapped content in', async () => {
     const { container } = render(<AnalyseGate />);
+    const before = container.querySelector('.appear');
+    expect(before).not.toBeNull();
     await flush();
-    expect(container.querySelector('.appear')).not.toBeNull();
+    const after = container.querySelector('.appear');
+    expect(after).not.toBeNull();
+    expect(after).not.toBe(before); // the swap mounted a new node, so the fade runs again
   });
 
   it('asks the status route with no-store, and treats a failed request as locked', async () => {
