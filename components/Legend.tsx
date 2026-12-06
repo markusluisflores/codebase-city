@@ -17,7 +17,7 @@ export function Legend({ mode, ctx, stats }: LegendProps) {
     languages: ctx.topLanguages,
   });
   return (
-    <section className={s.legend} aria-label="Legend">
+    <section className={`${s.legend} appear`} aria-label="Legend">
       <h2>{legend.label}</h2>
       <ul className={s.stops}>
         {legend.stops.map((stop, i) => (

@@ -91,7 +91,12 @@ export function UnlockPanel({
   }
 
   return (
-    <form onSubmit={onSubmit} onKeyDown={onKeyDown} aria-busy={busy} className={s.unlock}>
+    <form
+      onSubmit={onSubmit}
+      onKeyDown={onKeyDown}
+      aria-busy={busy}
+      className={`${s.unlock} appear`}
+    >
       {intro ? <p>{intro}</p> : null}
       <label htmlFor={`${id}-pw`}>Demo password</label>
       <div className={s.row}>
@@ -106,7 +111,14 @@ export function UnlockPanel({
           disabled={busy}
         />
         <button type="submit" className={s.button} disabled={busy}>
-          {submitLabel}
+          {busy ? (
+            <>
+              <span className="spinner" aria-hidden="true" />
+              Checking…
+            </>
+          ) : (
+            submitLabel
+          )}
         </button>
       </div>
       {error ? <ErrorState code={error} /> : null}

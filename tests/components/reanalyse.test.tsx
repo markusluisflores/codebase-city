@@ -106,6 +106,63 @@ describe('ReanalyseStrip: who sees it', () => {
   });
 });
 
+describe('ReanalyseStrip: reserved row and motion', () => {
+  it('renders a reserved, hidden row while the session is unknown, then the strip for an unlocked visitor', async () => {
+    const { container } = render(
+      <ReanalyseStrip repo="octo/repo" analysedAt={null} headSha="a1b2c3d4e5f6" onDone={vi.fn()} />,
+    );
+    const reserved = container.querySelector('[data-reserved="true"]');
+    expect(reserved).not.toBeNull();
+    expect(reserved!.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Check for new commits' })).toBeNull();
+    await flush();
+    expect(container.querySelector('[data-reserved="true"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check for new commits' })).toBeTruthy();
+    expect(container.querySelector('.appear')).not.toBeNull();
+  });
+
+  it('drops the reserved row for a locked visitor once the session resolves', async () => {
+    unlocked = false;
+    const { container } = render(
+      <ReanalyseStrip repo="octo/repo" analysedAt={null} headSha="a1b2c3d4e5f6" onDone={vi.fn()} />,
+    );
+    expect(container.querySelector('[data-reserved="true"]')).not.toBeNull();
+    await flush();
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('shows a Checking label and a hidden spinner while the request is pending', async () => {
+    strip();
+    await flush();
+    await openDisclosure();
+    await confirm();
+    const button = screen.getByRole('button', { name: /checking/i });
+    expect(button).toHaveProperty('disabled', true);
+    expect(button.querySelector('.spinner')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('clears the Up to date line after its timeout', async () => {
+    analyze = () =>
+      json({
+        status: 'cached',
+        source: 'live',
+        owner: 'octo',
+        name: 'repo',
+        headSha: 'a1b2c3d4e5f6',
+      });
+    strip();
+    await flush();
+    await openDisclosure();
+    await confirm();
+    expect(screen.getByRole('status').textContent).toMatch(/up to date/i);
+    await advance(5000);
+    expect(screen.getByRole('status').textContent).toMatch(/up to date/i);
+    await advance(1500);
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getByRole('button', { name: 'Check for new commits' })).toBeTruthy();
+  });
+});
+
 describe('ReanalyseStrip: stale copy and focus', () => {
   it('shows the stale note but no check button to a locked visitor', async () => {
     unlocked = false;

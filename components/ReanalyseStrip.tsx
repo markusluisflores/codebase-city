@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAnalyse } from '@/lib/analyse/useAnalyse';
 import { useSession } from '@/lib/auth/useSession';
 import { formatDay, shortSha } from '@/lib/viewer/model';
@@ -9,6 +9,9 @@ import { ErrorState } from './ErrorState';
 import { UnlockPanel } from './UnlockPanel';
 import s from './states.module.css';
 import v from './viewer.module.css';
+
+/** How long the "Up to date" line stays before it clears itself. */
+const UP_TO_DATE_MS = 6000;
 
 /**
  * "Check for new commits", under the viewer's top bar, for live analyses and curated snapshots alike.
@@ -47,6 +50,22 @@ export function ReanalyseStrip({
 
   const active = step.kind !== 'idle';
   const canCheck = session.state === 'unlocked' || active;
+  const upToDateShown = step.kind === 'upToDate';
+
+  // The "Up to date" line is a one-off result: clear it after a few seconds so the strip returns to rest.
+  useEffect(() => {
+    if (!upToDateShown) return;
+    const timer = setTimeout(() => setStep({ kind: 'idle' }), UP_TO_DATE_MS);
+    return () => clearTimeout(timer);
+  }, [upToDateShown, setStep]);
+
+  // While the session is unknown the row is held open (same height as the real strip), so the viewer
+  // below does not resize when the answer arrives. A locked visitor loses it once, unanimated.
+  if (session.state === 'unknown' && !canCheck && !stale) {
+    return (
+      <div className={`${v.strip} ${v.stripReserved}`} data-reserved="true" aria-hidden="true" />
+    );
+  }
   if (!(canCheck || stale)) return null;
   const busy = step.kind === 'starting' || step.kind === 'running' || step.kind === 'done';
 
@@ -67,7 +86,7 @@ export function ReanalyseStrip({
   return (
     <section ref={region} tabIndex={-1} className={v.strip} aria-label="Re-analyse this repository">
       {canCheck ? (
-        <div className={v.stripRow}>
+        <div className={`${v.stripRow} appear`}>
           <button
             ref={button}
             type="button"
@@ -76,7 +95,14 @@ export function ReanalyseStrip({
             disabled={busy}
             onClick={() => setConfirming(true)}
           >
-            Check for new commits
+            {busy ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                Checking…
+              </>
+            ) : (
+              'Check for new commits'
+            )}
           </button>
           {analysesLeft !== null ? (
             <span className={s.noteInline}>
@@ -87,7 +113,7 @@ export function ReanalyseStrip({
       ) : null}
 
       {confirming ? (
-        <div className={s.disclosure} onKeyDown={(e) => e.key === 'Escape' && cancel()}>
+        <div className={`${s.disclosure} appear`} onKeyDown={(e) => e.key === 'Escape' && cancel()}>
           <p>
             If this repository has new commits, this runs a new analysis. It uses one of the shared
             daily and monthly limit and up to 4 minutes of Sandbox time. If nothing has changed, it
@@ -128,7 +154,7 @@ export function ReanalyseStrip({
       ) : null}
 
       {stale && step.kind !== 'running' ? (
-        <div role="status" className={s.statusLine}>
+        <div role="status" className={`${s.statusLine} appear`}>
           <p>The new analysis is saved. This page may show the previous one for up to a minute.</p>
           {onReload ? (
             <button type="button" className={s.secondaryButton} onClick={onReload}>

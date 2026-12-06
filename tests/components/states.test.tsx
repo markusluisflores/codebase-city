@@ -60,6 +60,7 @@ describe('ThinHistoryNote', () => {
   it('names the commit count and only shows when thin', () => {
     const { rerender } = render(<ThinHistoryNote thin mode="hotspot" commits={7} />);
     expect(screen.getByText(/only 7 commits/i)).toBeTruthy();
+    expect(screen.getByText(/only 7 commits/i).className).toContain('appear');
     rerender(<ThinHistoryNote thin={false} mode="hotspot" commits={7} />);
     expect(screen.queryByText(/thin history/i)).toBeNull();
     rerender(<ThinHistoryNote thin mode="hotspot" commits={1} />);
@@ -68,6 +69,12 @@ describe('ThinHistoryNote', () => {
 });
 
 describe('loading, empty and retry states', () => {
+  it('the skeleton holds the re-analyse row, like the viewer does while the session is unknown', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    render(<ViewerLoader owner="octo" repo="repo" />);
+    expect(screen.getByTestId('skeleton-strip')).toBeTruthy();
+  });
+
   it('renders a loading skeleton while the Analysis fetches', () => {
     vi.stubGlobal('fetch', () => new Promise(() => undefined));
     render(<ViewerLoader owner="octo" repo="repo" />);

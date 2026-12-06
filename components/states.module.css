@@ -44,9 +44,52 @@
   border-color: var(--accent);
 }
 
+.button,
+.secondaryButton,
+.lockButton,
+.linkButton {
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    opacity var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+
+.button:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.button:active:not(:disabled),
+.secondaryButton:active:not(:disabled),
+.lockButton:active {
+  transform: translateY(1px);
+}
+
+.secondaryButton:active:not(:disabled) {
+  background: var(--surface);
+}
+
+.lockButton:active {
+  background: var(--bg);
+}
+
+.linkButton:hover {
+  color: var(--text);
+}
+
+.linkButton:active {
+  opacity: 0.7;
+}
+
 .button:disabled {
   opacity: 0.6;
   cursor: progress;
+}
+
+/* Disabled only because the field is empty: nothing is running, so say "not yet", not "wait". */
+.button:disabled[data-empty='true'] {
+  cursor: not-allowed;
 }
 
 .note {
@@ -60,11 +103,13 @@
   color: var(--muted);
 }
 
-/* Skeleton: a grey grid that pulses; the pulse stops under reduced motion (globals.css). */
+/* Skeleton: a grey grid that pulses; the pulse stops under reduced motion (globals.css).
+   The columns, the bar height (about 55px: the toggle button plus the bar's padding and border) and the
+   canvas area follow .shell in viewer.module.css, so the viewer replaces it without anything moving. */
 .skeleton {
   display: grid;
   grid-template-columns: 290px minmax(0, 1fr) 310px;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   height: 100dvh;
 }
 
@@ -77,7 +122,15 @@
 
 .skelBar {
   grid-column: 1 / -1;
-  height: 48px;
+  height: 55px;
+}
+
+/* The re-analyse row. The viewer holds this row open (61px) until it knows the visitor is locked. */
+.skelStrip {
+  grid-column: 1 / -1;
+  height: 61px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
 .skelCanvas {
@@ -154,6 +207,14 @@
   color: var(--muted);
 }
 
+.phases li {
+  transition: color var(--dur-base) ease;
+}
+
+.phases li::before {
+  transition: color var(--dur-base) ease;
+}
+
 .phases li[data-state='done']::before {
   content: '✓ ';
   color: var(--accent);
@@ -221,6 +282,28 @@
 
 .gate .form {
   margin: 0;
+}
+
+/* The swapping content of the gate (placeholder, locked entry, unlocked form). It fades in on each swap. */
+.gateBody {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.gateBody > * {
+  width: 100%;
+}
+
+/* Held while the session is unknown. About the height of the locked entry (button, gap, two or three
+   lines of note), the usual visitor, so the page below moves little when the answer arrives. */
+.placeholder {
+  min-height: 118px;
+}
+
+/* The repo's own page: the password panel is a label and a field. */
+.placeholderForRepo {
+  min-height: 74px;
 }
 
 .lockButton {

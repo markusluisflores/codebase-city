@@ -5,6 +5,7 @@ export function LoadingSkeleton() {
   return (
     <div className={s.skeleton}>
       <div className={`${s.skelBar} ${s.pulse}`} />
+      <div className={`${s.skelStrip} ${s.pulse}`} data-testid="skeleton-strip" />
       <div className={`${s.skelSide} ${s.pulse}`} />
       <main id="main" tabIndex={-1} aria-busy="true" className={`${s.skelCanvas} ${s.pulse}`}>
         <p role="status">Loading the analysis…</p>

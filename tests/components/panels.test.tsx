@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { DetailsPanel } from '@/components/DetailsPanel';
 import { Legend } from '@/components/Legend';
 import { ReportCard } from '@/components/ReportCard';
@@ -139,6 +139,64 @@ describe('SearchBox', () => {
     await userEvent.type(screen.getByRole('combobox'), 'src/');
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(onSelect).toHaveBeenCalledWith('src/b.ts');
+  });
+
+  it('moves the highlight to the row under the mouse, and a click picks that row', async () => {
+    const onSelect = vi.fn();
+    render(<SearchBox paths={['src/a.ts', 'src/b.ts', 'src/c.ts']} onSelect={onSelect} />);
+    await userEvent.type(screen.getByRole('combobox'), 'src/');
+    const options = screen.getAllByRole('option');
+    expect(options[0]!.getAttribute('aria-selected')).toBe('true');
+    await userEvent.hover(options[2]!);
+    expect(options[2]!.getAttribute('aria-selected')).toBe('true');
+    expect(options[0]!.getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByRole('combobox').getAttribute('aria-activedescendant')).toBe(options[2]!.id);
+    await userEvent.click(options[2]!);
+    expect(onSelect).toHaveBeenCalledWith('src/c.ts');
+  });
+
+  it('keeps the arrow keys working after the mouse has moved the highlight', async () => {
+    const onSelect = vi.fn();
+    render(<SearchBox paths={['src/a.ts', 'src/b.ts', 'src/c.ts']} onSelect={onSelect} />);
+    await userEvent.type(screen.getByRole('combobox'), 'src/');
+    await userEvent.hover(screen.getAllByRole('option')[1]!);
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(onSelect).toHaveBeenCalledWith('src/c.ts');
+  });
+
+  it('scrolls the active row into view with block nearest', async () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView; // jsdom does not implement it
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = original;
+    });
+    render(<SearchBox paths={['src/a.ts', 'src/b.ts']} onSelect={() => {}} />);
+    await userEvent.type(screen.getByRole('combobox'), 'src/');
+    scrollIntoView.mockClear();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
+  });
+
+  it('says only the first matches are shown when the list is full', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `src/file${i}.ts`);
+    render(<SearchBox paths={many} onSelect={() => {}} />);
+    await userEvent.type(screen.getByRole('combobox'), 'src/');
+    expect(screen.getByRole('status').textContent).toBe('Showing the first 8 matching files');
+  });
+
+  it('announces the result count and "No files match" through one persistent live region', async () => {
+    render(<SearchBox paths={['src/a.ts', 'src/b.ts', 'docs/a.md']} onSelect={() => {}} />);
+    const region = screen.getByRole('status');
+    expect(region.textContent).toBe('');
+    await userEvent.type(screen.getByRole('combobox'), 'src/');
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('2 matching files');
+    await userEvent.clear(screen.getByRole('combobox'));
+    await userEvent.type(screen.getByRole('combobox'), 'zzz');
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('No files match.');
+    expect(screen.getAllByRole('status')).toHaveLength(1);
   });
 
   it('says when nothing matches', async () => {
