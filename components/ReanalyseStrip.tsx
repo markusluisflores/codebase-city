@@ -31,7 +31,7 @@ export function ReanalyseStrip({
   headSha: string;
   /** Reloads the viewer's data (the job finished). */
   onDone: (jobId?: string) => void;
-  /** The reload still returned the previous analysis (the CDN copy lives for up to 5 minutes). */
+  /** The reload still returned the previous analysis (the CDN copy lives for up to a minute). */
   stale?: boolean;
   onReload?: () => void;
 }) {
@@ -129,7 +129,7 @@ export function ReanalyseStrip({
 
       {stale && step.kind !== 'running' ? (
         <div role="status" className={s.statusLine}>
-          <p>The new analysis is saved. This page may show the previous one for up to 5 minutes.</p>
+          <p>The new analysis is saved. This page may show the previous one for up to a minute.</p>
           {onReload ? (
             <button type="button" className={s.secondaryButton} onClick={onReload}>
               Reload
