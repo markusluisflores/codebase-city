@@ -10,7 +10,7 @@ Scope: CSS modules and small component changes. The 3D scene is out of scope exc
 - Radii: 6 px controls, 8 px panels, 10 px cards. Buttons: `.button` (solid) and `.secondaryButton` (outline), both `min-height: 44px`.
 - No CSS file has a `transition`; the only keyframe is the `pulse` opacity animation. `app/globals.css` already zeroes animation and transition durations under `prefers-reduced-motion`.
 - Status text reaches screen readers through live regions; they stay intact.
-- Platform research (Linear, GitHub, Vercel dashboard, from general knowledge, not fresh lookups; ui-ux-pro-max rules agree): about 150 to 200 ms fade or short slide on enter, shorter on exit, skeleton or spinner past 300 ms, hover and focus states quiet, only `opacity` and `transform` animated.
+- Platform research (Linear, GitHub, Vercel dashboard, from general knowledge, not fresh lookups; ui-ux-pro-max rules agree): about 150 to 200 ms fade or short slide on enter, shorter on exit, skeleton or spinner past 300 ms, hover and focus states quiet, no layout-affecting property animated (see the motion rules below).
 
 ## Motion tokens
 
@@ -80,7 +80,7 @@ Every UI task must invoke the `frontend-design` skill before writing components.
 ## PR 2: phone bottom sheet and touch targets (branch `feat/ui-phone-sheet`)
 
 1. Touch targets: `min-height: 44px` for `.entry`, `.folderRow`, the toggle, select, search, `.link` and `.foldersSummary` inside the `max-width: 760px` block (#20).
-2. Bottom sheet: the existing `.panels` sheet element (the container holding Details and the report card, not the open/close trigger button, which stays put) gets `transform: translateY(100%)` plus `visibility: hidden` when closed, and `translateY(0)` when open, replacing `display: none`; it slides in `--dur-base` and out in `--dur-exit` (#6). The two nested 30dvh scrollers become one scroller, with `env(safe-area-inset-bottom)` padding (#38). Test: the closed sheet has `visibility: hidden` semantics (not focusable) and the trigger stays visible.
+2. Bottom sheet: the trigger button (`.sheetButton`) is currently a child of `.panels` (`Viewer.tsx`), so translating `.panels` would move it; the report card and details are wrapped in a new inner sheet element and the button stays outside it. That inner element gets `transform: translateY(100%)` plus `visibility: hidden` when closed, and `translateY(0)` when open, replacing `display: none`; it slides in `--dur-base` and out in `--dur-exit`, with `visibility` switched after the exit transition ends (`transition: visibility 0s linear var(--dur-exit)` on close, no delay on open) (#6). The two nested 30dvh scrollers become one scroller, with `env(safe-area-inset-bottom)` padding (#38). Test: the closed sheet has `visibility: hidden` semantics (not focusable) and the trigger stays visible.
 3. Tap-outside close with a scrim (40 to 60 percent black), close on deselect, `role="dialog"` with `aria-modal="true"`, focus moved in on open, trapped while open and restored to the trigger on close; the window-level Escape handler ignores Escape that comes from the search input, and the search box handles its own Escape (closes the list only) (#37, #40). Test: open, scrim click and deselect close the sheet; focus returns to the trigger; Escape in the search box with the list open leaves the sheet open.
 
 ## Review, lanes and verification
