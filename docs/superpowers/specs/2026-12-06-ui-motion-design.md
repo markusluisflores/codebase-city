@@ -7,7 +7,7 @@ Scope: CSS modules and small component changes. The 3D scene is out of scope exc
 ## Consistency audit result
 
 - Dark only, 8 colour tokens in `app/globals.css`; `--accent` orange is the only highlight. No new colours.
-- Radii: 6 px controls, 8 px panels, 10 px cards. Buttons: `.button` (solid) and `.secondaryButton` (outline), both 44 px high.
+- Radii: 6 px controls, 8 px panels, 10 px cards. Buttons: `.button` (solid) and `.secondaryButton` (outline), both `min-height: 44px`.
 - No CSS file has a `transition`; the only keyframe is the `pulse` opacity animation. `app/globals.css` already zeroes animation and transition durations under `prefers-reduced-motion`.
 - Status text reaches screen readers through live regions; they stay intact.
 - Platform research (Linear, GitHub, Vercel dashboard, from general knowledge, not fresh lookups; ui-ux-pro-max rules agree): about 150 to 200 ms fade or short slide on enter, shorter on exit, skeleton or spinner past 300 ms, hover and focus states quiet, only `opacity` and `transform` animated.
@@ -23,7 +23,7 @@ Defined once in `app/globals.css`:
 | `--dur-exit` | 140ms | exit |
 | `--ease-out` | cubic-bezier(.2,.8,.2,1) | enter |
 
-Rules: animate `opacity` and `transform` only; never animate height or width of anything that sits above the WebGL canvas; every motion rule must be neutralised by the existing reduced-motion block (add `transition-delay: 0s !important` there, audit #35); animations are interruptible and never block input.
+Rules: layout-affecting properties (width, height, margin, top/left) are never animated; transitions may use `opacity` and `transform`, plus the paint-only `color`, `background-color` and `border-color` for hover and state changes; the existing `pulse` loading keyframe (1.4 s, opacity only) is exempt from the token-duration rule by name; nothing above the WebGL canvas changes height during an animation; every motion rule must be neutralised by the existing reduced-motion block (add `transition-delay: 0s !important` there, audit #35); animations are interruptible and never block input. Exit motion only exists for elements that stay mounted (the phone sheet); a conditionally unmounted element gets an enter animation only, because an exit would need unmount-delay state this pass does not add.
 
 ## Mockups
 
@@ -55,36 +55,36 @@ Search list (#1, #13, #14):
 
 | Question | Chosen | Why | Tradeoff accepted |
 |---|---|---|---|
-| Q1 how a section appears | A: reserve the space, fade in with a 6 px rise | The WebGL canvas never resizes mid-animation (#2) | Some empty reserved space before content |
+| Q1 how a section appears | A: reserve the space, fade in with a 6 px rise | The canvas never resizes during an animation (#2). For a locked visitor the strip row is reserved only while the session is `unknown`, then collapses once, unanimated, when it resolves to locked: one resize, as today | Some empty reserved space before content; one un-animated canvas resize for locked visitors |
 | Q2 scope | 1: motion, hover/active/focus, loading feedback, plus the three phone fixes (touch size, bottom-sheet slide, tap-outside close) | Covers the request, the search-hover bug (#13), dead-click feel (#26) and the phone sheet (#6, #20, #37) | Items below stay for later |
 | Q3 busy button | A: "Analysing..." label with a spinner, then the phase list fades in | Visible feedback within 100 ms; matches the existing button style | A small spinner element to add |
 | Q4 delivery | B: two PRs | The phone-sheet work is the riskiest and reviews better alone | Two review cycles |
 
 Rejected and kept visible: Q1 B (height expand: smooth but resizes the canvas), Q2 option 2 (leaves the phone problems) and option 3 (all 43 findings: scope creep, budget), Q3 B (indeterminate bar: more new UI), Q4 A (one large PR).
 
-Deferred (not in this pass): #9 details animation, #21 hover previews in the report card, #25 gallery card lift, #33/#34 copy-link and toasts (#12), #36 camera flight check, #40 to #43 minor polish. Item #24 (Escape and a Clear button for deselect) is deferred unless it falls out of the phone work.
+Deferred (not in this pass): #7 tooltip fade, #9 details animation, #21 hover previews in the report card, #22 and #23 canvas cursor and tooltip clamping, #25 gallery card lift, #29 empty-gallery wording, #33/#34 copy-link and toasts (#12), #36 camera flight check, #39 focus after retry, #41 report-card scroll, #43 truncated-text title. Pulled in because they sit in files this pass already touches: #40 (PR 2 task 3) and #42 (PR 1 task 8). Item #24 (Escape and a Clear button for deselect) is deferred unless it falls out of the phone work.
 
 ## PR 1: motion, states, loading feedback (branch `feat/ui-motion`)
 
 Every UI task must invoke the `frontend-design` skill before writing components. Tests: Vitest for logic and DOM behaviour; motion itself is verified by reading CSS and by the reduced-motion rule, since the 3D canvas cannot be drawn in the test browser.
 
-1. Tokens and the shared `.appear` class (fade plus rise, `--dur-base`) in `app/globals.css`; add `transition-delay: 0s !important` to the reduced-motion block. Test: a CSS-text test that every `transition` or `animation` in the CSS modules uses a token duration and only `opacity` or `transform` (guards the rule).
-2. Reserve the ReanalyseStrip row and fade its parts: strip, cost box, password field, error, stale notice (#2, #3). Test: the strip's row renders while the session is unknown.
-3. AnalyseGate: placeholder of the same height while the session is `unknown`; fade the panel and form swap (#5, #32).
-4. AnalyseForm and AnalyseProgress: "Analysing..." with spinner while `starting` and `running` (#26); phase list fades in; step glyph and weight transition `color` (#4); `aria-live="polite"` on "N analyses left" (#31); `cursor: not-allowed` when disabled only because the field is empty (#18). Existing live-region text unchanged.
-5. UnlockPanel "Checking..." label (#27); ReanalyseStrip busy label and spinner, auto-clearing success line (#28).
-6. SearchBox: `onMouseMove` sets the active row, highlight rule, list `max-height: 50dvh`, `scrollIntoView({ block: 'nearest' })` on the active row, list fade (#1, #13, #14); persistent live region announcing the result count (#30). Tests: mouse move changes the active option; arrow keys still work; the count is announced.
-7. Shared interaction states: hover and `:active` for `.button`, `.secondaryButton`, `.lockButton`, `.linkButton`, `.toggle button`, `.entry`, `.folderRow`, `.foldersSummary`, `.link`, `.brand`; `:disabled` style and `title` on the 3D toggle; focus ring no longer clipped by `.toggle` (#15, #16, #17, #19).
-8. Thin-history note, `noWebGL` notice and legend: fade in, reserved space (#10); skeleton geometry matches the viewer shell and the viewer fades in (#11); details content crossfades on selection change (#8); `.repo` gets `min-width: 0` and ellipsis with a `title` (#42).
+1. Tokens and the shared `.appear` class (fade plus rise, `--dur-base`) in `app/globals.css`; add `transition-delay: 0s !important` to the reduced-motion block. Test: a CSS-text test that every `transition` in the CSS modules uses a token duration, never lists a layout-affecting property, and that the only `@keyframes` is `pulse` (guards the rule).
+2. Reserve the ReanalyseStrip row while the session is `unknown` and fade its parts in: strip, cost box, password field, error, stale notice (#2, #3). Unlocked visitors keep the row; locked visitors lose it once, unanimated, when the session resolves (the strip returns null for them). Test: the row renders while the session is unknown, and for an unlocked session after it resolves.
+3. AnalyseGate: placeholder of the same height while the session is `unknown`; fade the panel and form swap (#5, #32). Test: the placeholder renders while `unknown`, and the locked button and form never both render.
+4. AnalyseForm and AnalyseProgress: "Analysing..." with spinner while `starting` and `running` (#26); phase list fades in; step glyph and weight transition `color` (#4); `aria-live="polite"` on "N analyses left" (#31); `cursor: not-allowed` when disabled only because the field is empty (#18). Existing live-region text unchanged; the spinner is `aria-hidden`. Tests: the busy label and `aria-hidden` spinner render in `starting`; the phase list renders in `running`.
+5. UnlockPanel "Checking..." label (#27); ReanalyseStrip busy label and spinner, auto-clearing success line (#28). Tests: the busy label while the request is pending; the success line clears after its timeout (fake timers).
+6. SearchBox: `onMouseMove` sets the active row, highlight rule, list `max-height: 50dvh`, `scrollIntoView({ block: 'nearest' })` on the active row, list fade (#1, #13, #14); one persistent live region that replaces the existing "No files match" `role="status"` and announces the result count or "No files match" (#30). Tests: mouse move changes the active option; arrow keys still work; the live region text; `scrollIntoView` is stubbed in jsdom (it does not implement it).
+7. Shared interaction states (CSS only; verified by the guard test and by reading the diff): hover and `:active` for `.button`, `.secondaryButton`, `.lockButton`, `.linkButton`, `.toggle button`, `.entry`, `.folderRow`, `.foldersSummary`, `.link`, `.brand`; `:disabled` style and `title` on the 3D toggle; focus ring no longer clipped by `.toggle` (#15, #16, #17, #19).
+8. Thin-history note, `noWebGL` notice and legend: fade in, reserved space (#10); skeleton geometry matches the viewer shell and the viewer fades in (#11); details content crossfades on selection change (#8); `.repo` gets `min-width: 0` and ellipsis with a `title` (#42). Tests: the class names that carry the motion are present on the entering elements; the `title` on `.repo`.
 
 ## PR 2: phone bottom sheet and touch targets (branch `feat/ui-phone-sheet`)
 
 1. Touch targets: `min-height: 44px` for `.entry`, `.folderRow`, the toggle, select, search, `.link` and `.foldersSummary` inside the `max-width: 760px` block (#20).
-2. Bottom sheet: replace `display: none` with `transform: translateY` plus `visibility`, so it slides in `--dur-base` and out in `--dur-exit` (#6); one scroller and `env(safe-area-inset-bottom)` padding (#38).
-3. Tap-outside close with a scrim (40 to 60 percent black), close on deselect, `role="dialog"` with focus moved in and restored on close; Escape in the search box no longer closes the sheet while the result list is open (#37, #40). Test: open, scrim click and deselect close the sheet; focus returns to the trigger.
+2. Bottom sheet: the existing `.panels` sheet element (the container holding Details and the report card, not the open/close trigger button, which stays put) gets `transform: translateY(100%)` plus `visibility: hidden` when closed, and `translateY(0)` when open, replacing `display: none`; it slides in `--dur-base` and out in `--dur-exit` (#6). The two nested 30dvh scrollers become one scroller, with `env(safe-area-inset-bottom)` padding (#38). Test: the closed sheet has `visibility: hidden` semantics (not focusable) and the trigger stays visible.
+3. Tap-outside close with a scrim (40 to 60 percent black), close on deselect, `role="dialog"` with `aria-modal="true"`, focus moved in on open, trapped while open and restored to the trigger on close; the window-level Escape handler ignores Escape that comes from the search input, and the search box handles its own Escape (closes the list only) (#37, #40). Test: open, scrim click and deselect close the sheet; focus returns to the trigger; Escape in the search box with the list open leaves the sheet open.
 
 ## Review, lanes and verification
 
-- This docs PR: Light lane, one fresh Sonnet review, merged by Markus before PR 1 starts.
-- PRs 1 and 2: Standard tier, Full lane (two fresh rounds, findings re-checked by the resumed original reviewer). No auth, session or API change, so no security review is required; the unlock and password UI text changes are cosmetic.
+- This docs PR (Routine, Light lane): one fresh Sonnet round, each fix re-checked by the resumed reviewer, 0 open BLOCKERs; merged by Markus before PR 1 starts.
+- PRs 1 and 2 (Standard tier, Full lane): two fresh rounds, findings re-checked by the resumed original reviewer. No auth, session or API change, so no security review is required; the unlock and password UI text changes are cosmetic.
 - Hand checks owed by Markus after merge: keyboard, screen reader, a real phone, reduced-motion setting on, and frame rate with the 3D scene running. My browser pane cannot draw WebGL, so none of the motion over the canvas is verified by me.
