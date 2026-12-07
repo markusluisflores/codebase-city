@@ -164,11 +164,12 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedPath, modal]);
 
-  // The Clear button unmounts with the selection, so focus goes to the canvas region.
+  // The Clear button unmounts with the selection, so focus goes to the canvas region, or stays in the
+  // sheet when it is the open modal.
   const clearSelection = useCallback(() => {
     setSelectedPath(null);
-    main.current?.focus();
-  }, []);
+    (modal ? sheet.current : main.current)?.focus({ preventScroll: true });
+  }, [modal]);
 
   // Modal: focus moves in when the sheet opens. Closing hands it back to the trigger when it would
   // otherwise be lost (inside the now-inert sheet, or dropped to the page). If the layout went wide

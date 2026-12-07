@@ -113,7 +113,14 @@ export function ReanalyseStrip({
       ) : null}
 
       {confirming ? (
-        <div className={`${s.disclosure} appear`} onKeyDown={(e) => e.key === 'Escape' && cancel()}>
+        <div
+          className={`${s.disclosure} appear`}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation(); // cancelling is all Escape does here; it must not also deselect the file
+            cancel();
+          }}
+        >
           <p>
             If this repository has new commits, this runs a new analysis. It uses one of the shared
             daily and monthly limit and up to 4 minutes of Sandbox time. If nothing has changed, it
