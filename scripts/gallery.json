@@ -1,7 +1,7 @@
 [
   "expressjs/express",
   "vitejs/vite",
-  "sveltejs/svelte",
+  "preactjs/preact",
   "django/django",
   "rust-lang/cargo",
   "vuejs/core",
