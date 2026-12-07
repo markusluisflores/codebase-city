@@ -561,4 +561,35 @@ describe('Viewer: arcs, states and accessibility', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getAllByText(evil, { exact: false }).length).toBeGreaterThan(0);
   });
+
+  it('a Clear selection button appears with a selection, clears it and moves focus to the canvas region', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    expect(screen.queryByRole('button', { name: /clear selection/i })).toBeNull();
+    act(() => cityProps?.onSelect?.({ kind: 'building', path: 'src/a.ts' }));
+    await userEvent.click(screen.getByRole('button', { name: /clear selection/i }));
+    expect(screen.queryByRole('button', { name: /clear selection/i })).toBeNull();
+    expect(screen.getByText(/select a file in the city/i)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('main'));
+  });
+
+  it('Escape deselects the file, but not from the search box', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    act(() => cityProps?.onSelect?.({ kind: 'building', path: 'src/a.ts' }));
+    await userEvent.click(document.querySelector('input[role="combobox"]')!);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: /clear selection/i })).toBeTruthy();
+    screen.getByRole('main').focus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: /clear selection/i })).toBeNull();
+  });
+
+  it('scrolls the matching report entry into view when a file is selected elsewhere', () => {
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    spy.mockClear();
+    act(() => cityProps?.onSelect?.({ kind: 'building', path: 'src/a.ts' }));
+    const entry = document.querySelector('button[data-path="src/a.ts"]');
+    expect(spy.mock.contexts).toContain(entry);
+    spy.mockRestore();
+  });
 });

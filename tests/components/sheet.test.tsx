@@ -147,6 +147,14 @@ describe('phone bottom sheet', () => {
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('Clear selection inside the open sheet keeps focus in the sheet', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    act(() => cityProps?.onSelect?.({ kind: 'building', path: 'src/a.ts' }));
+    await userEvent.click(screen.getByRole('button', { name: /clear selection/i }));
+    expect(trigger().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(sheet());
+  });
+
   it('Escape elsewhere still closes the sheet and returns focus to the trigger', async () => {
     render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
     await userEvent.click(trigger());

@@ -117,7 +117,16 @@ export function AnalyseForm({
       {step.kind === 'error' ? (
         <ErrorState
           code={step.code}
-          onRetry={step.code === 'invalid_repo' ? undefined : () => void start(repo)}
+          onRetry={
+            step.code === 'invalid_repo'
+              ? undefined
+              : () => {
+                  // The Retry button unmounts with the error; keep focus on the field, which stays
+                  // focusable (read-only, not disabled) while the job runs.
+                  repoRef.current?.focus();
+                  void start(repo);
+                }
+          }
         />
       ) : null}
     </div>

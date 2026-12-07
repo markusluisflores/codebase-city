@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { Report } from '@/lib/analysis/types';
 import s from './viewer.module.css';
 
@@ -27,8 +28,17 @@ function Path({ path }: { path: string }) {
 
 /** The text-first equivalent of the canvas: files worth opening, as keyboard-selectable buttons. */
 export function ReportCard({ report, selectedPath, onSelect, children }: ReportCardProps) {
+  const root = useRef<HTMLElement>(null);
+  // A selection made on the canvas or in the search scrolls its entry into view, if it has one.
+  useEffect(() => {
+    if (selectedPath === null || !root.current) return;
+    const entry = [...root.current.querySelectorAll<HTMLElement>('[data-path]')].find(
+      (el) => el.dataset.path === selectedPath,
+    );
+    entry?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selectedPath]);
   return (
-    <aside className={s.left} aria-label="Report card">
+    <aside ref={root} className={s.left} aria-label="Report card">
       <h2 className={s.panelTitle}>Report card</h2>
       {GROUPS.map(({ key, title, hint }) => (
         <section key={key} className={s.group} aria-labelledby={`report-${key}`}>
