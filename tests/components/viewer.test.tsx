@@ -662,4 +662,13 @@ describe('Viewer: arcs, states and accessibility', () => {
     expect(cityProps?.selectedPath).toBe('src/a.ts');
     expect(cityProps?.previewPath).toBeNull();
   });
+
+  it('hovering the entry that is already selected shows no preview', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    act(() => cityProps?.onSelect?.({ kind: 'building', path: 'src/a.ts' }));
+    const entry = document.querySelector('button[data-path="src/a.ts"]') as HTMLButtonElement;
+    await userEvent.hover(entry);
+    expect(cityProps?.selectedPath).toBe('src/a.ts');
+    expect(cityProps?.previewPath).toBeNull();
+  });
 });

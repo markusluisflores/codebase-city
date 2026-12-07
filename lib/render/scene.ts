@@ -134,7 +134,7 @@ export function createCityScene(canvas: HTMLCanvasElement, options: SceneOptions
   const selection = new LineSegments(selectionEdges, selectionMaterial);
   selection.visible = false;
   scene.add(selection);
-  // A preview is a quieter, slightly larger accent outline than the selection's white one.
+  // A preview is a larger, accent-coloured outline (the selection's is white and smaller).
   const previewMaterial = new LineBasicMaterial({ color: new Color(TOKENS.accent) });
   const preview = new LineSegments(selectionEdges, previewMaterial);
   preview.visible = false;
