@@ -120,12 +120,18 @@ describe('loading, empty and retry states', () => {
   });
 });
 
+describe('tooltip', () => {
+  it('fades in', () => {
+    render(<Tooltip text="src/a.ts" x={0} y={0} />);
+    expect(screen.getByRole('tooltip').className).toContain('fadeFast');
+  });
+});
+
 describe('hostile strings', () => {
   it('a tooltip with a 300-character path is cut to 200 characters, as text', () => {
     const evil = `<img src=x onerror=alert(1)>${'a'.repeat(300)}`;
     const { container } = render(<Tooltip text={evil} x={0} y={0} />);
     expect(container.querySelector('img')).toBeNull();
-    expect(screen.getByRole('tooltip').className).toContain('fadeFast');
     const text = screen.getByRole('tooltip').textContent ?? '';
     expect(text.length).toBeLessThanOrEqual(200);
     expect(text.startsWith('<img src=x onerror=alert(1)>')).toBe(true);

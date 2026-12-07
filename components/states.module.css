@@ -198,7 +198,7 @@
 }
 
 /* Read-only while a job runs (it is not disabled, so focus stays): look inactive, not editable. */
-.row input:read-only {
+.row input[readonly] {
   color: var(--muted);
   cursor: progress;
 }

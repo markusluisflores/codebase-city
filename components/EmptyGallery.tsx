@@ -5,7 +5,7 @@ export function EmptyGallery() {
   return (
     <div className={s.empty}>
       <strong>No repos to show yet.</strong>
-      <span>Unlock above, then paste a public GitHub repo to analyse it.</span>
+      <span>Analyse a public GitHub repo above to add the first one.</span>
     </div>
   );
 }

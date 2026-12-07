@@ -77,6 +77,6 @@ describe('small polish (tooltip, gallery card, form field)', () => {
   });
 
   it('the repo field looks inactive while a job runs', () => {
-    expect(states).toMatch(/\.row input:read-only\s*\{[^}]*cursor:\s*progress/);
+    expect(states).toMatch(/\.row input\[readonly\]\s*\{[^}]*cursor:\s*progress/);
   });
 });
