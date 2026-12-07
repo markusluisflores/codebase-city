@@ -5,6 +5,7 @@ export function Tooltip({ text, x, y }: { text: string; x: number; y: number }) 
   return (
     <div
       role="tooltip"
+      className="fadeFast"
       style={{
         position: 'absolute',
         left: x + 14,

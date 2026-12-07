@@ -197,6 +197,12 @@
   padding: 7px 10px;
 }
 
+/* Read-only while a job runs (it is not disabled, so focus stays): look inactive, not editable. */
+.row input:read-only {
+  color: var(--muted);
+  cursor: progress;
+}
+
 .phases {
   margin: 0;
   padding: 0;

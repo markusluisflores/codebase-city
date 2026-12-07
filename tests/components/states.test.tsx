@@ -116,7 +116,7 @@ describe('loading, empty and retry states', () => {
 
   it('an empty gallery renders the empty state', () => {
     render(<EmptyGallery />);
-    expect(screen.getByText(/no repos in the gallery yet/i)).toBeTruthy();
+    expect(screen.getByText(/no repos to show yet/i)).toBeTruthy();
   });
 });
 
@@ -125,6 +125,7 @@ describe('hostile strings', () => {
     const evil = `<img src=x onerror=alert(1)>${'a'.repeat(300)}`;
     const { container } = render(<Tooltip text={evil} x={0} y={0} />);
     expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByRole('tooltip').className).toContain('fadeFast');
     const text = screen.getByRole('tooltip').textContent ?? '';
     expect(text.length).toBeLessThanOrEqual(200);
     expect(text.startsWith('<img src=x onerror=alert(1)>')).toBe(true);

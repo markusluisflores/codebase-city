@@ -4,8 +4,8 @@ import s from './states.module.css';
 export function EmptyGallery() {
   return (
     <div className={s.empty}>
-      <strong>No repos in the gallery yet.</strong>
-      <span>Enter a public GitHub repo above to analyse one.</span>
+      <strong>No repos to show yet.</strong>
+      <span>Unlock above, then paste a public GitHub repo to analyse it.</span>
     </div>
   );
 }
