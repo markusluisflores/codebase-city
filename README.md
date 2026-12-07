@@ -6,7 +6,7 @@ Paste a public GitHub repo URL and get a 3D city plus a 2D treemap of its files.
 
 ## At a glance
 
-- **Gallery:** seven pre-analysed repos (express, vite, svelte, django, cargo, vue core, and this author's the-fourth-official) are static JSON in `public/gallery/`. Viewing them needs no password and runs no server work. The home page shows them under "Featured repos" (a newer live analysis of one replaces its snapshot) and, when a database is configured, lists other repos analysed live under "Recently analysed", newest first.
+- **Gallery:** seven pre-analysed repos (express, vite, preact, django, cargo, vue core, and this author's the-fourth-official) are static JSON in `public/gallery/`. Viewing them needs no password and runs no server work. The home page shows them under "Featured repos" (a newer live analysis of one replaces its snapshot) and, when a database is configured, lists other repos analysed live under "Recently analysed", newest first.
 - **Live analysis:** `POST /api/analyze` is behind a shared demo password. It checks GitHub for size and commit caps, then runs `git clone` and `git log` inside a disposable Vercel Sandbox, validates the result against a schema and caches it in Postgres. The viewer polls the job every 2 seconds.
 - **Viewer:** a Three.js instanced city (up to 5,000 buildings) and a canvas treemap over the same `Analysis`. 60 fps measured on a typical laptop with hardware acceleration (600 frames, p99 17 ms).
 - **Stack:** Next.js 16 (App Router, TypeScript), Three.js, d3-hierarchy, Zod, Neon Postgres, Vercel with Sandbox, Vitest.
