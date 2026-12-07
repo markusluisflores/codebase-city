@@ -67,6 +67,8 @@ export interface CityScene {
   setArcs(arcs: readonly Arc[]): void;
   /** Highlights a building, or none with `null`. */
   setSelected(index: number | null): void;
+  /** Outlines one building in the accent colour (a hover or focus preview from a list), or none. */
+  setPreview(index: number | null): void;
   /** Tints one district on the floor (the folder list's hover or choice), or none with `null`. */
   setHighlightedDistrict(path: string | null): void;
   /** Moves the camera to frame a district (animated, or a jump under reduced motion). */
@@ -132,6 +134,11 @@ export function createCityScene(canvas: HTMLCanvasElement, options: SceneOptions
   const selection = new LineSegments(selectionEdges, selectionMaterial);
   selection.visible = false;
   scene.add(selection);
+  // A preview is a quieter, slightly larger accent outline than the selection's white one.
+  const previewMaterial = new LineBasicMaterial({ color: new Color(TOKENS.accent) });
+  const preview = new LineSegments(selectionEdges, previewMaterial);
+  preview.visible = false;
+  scene.add(preview);
 
   const highlight = new Group();
   const highlightPlane = new Mesh(
@@ -190,6 +197,7 @@ export function createCityScene(canvas: HTMLCanvasElement, options: SceneOptions
   let outlines: LineSegments | null = null;
   let arcLines: LineSegments | null = null;
   let selected: number | null = null;
+  let previewed: number | null = null;
   let radius = 1;
 
   let continuous = false;
@@ -400,6 +408,18 @@ export function createCityScene(canvas: HTMLCanvasElement, options: SceneOptions
     selection.visible = true;
   }
 
+  function placePreview(): void {
+    const b = previewed === null ? undefined : layout.buildings[previewed];
+    if (!b) {
+      preview.visible = false;
+      return;
+    }
+    const pad = 1.3;
+    preview.position.set(b.x, b.height / 2, b.z);
+    preview.scale.set(b.footprint * pad, b.height * pad, b.footprint * pad);
+    preview.visible = true;
+  }
+
   function start(): void {
     lastTime = 0;
     frame();
@@ -419,6 +439,8 @@ export function createCityScene(canvas: HTMLCanvasElement, options: SceneOptions
       layout = next;
       selected = null;
       selection.visible = false;
+      previewed = null;
+      preview.visible = false;
       fly = null;
       if (next.buildings.length > 0) {
         // Exactly one instance per building: no fixed cap.
@@ -522,6 +544,11 @@ export function createCityScene(canvas: HTMLCanvasElement, options: SceneOptions
       placeSelection();
       dirty = true;
     },
+    setPreview(index) {
+      previewed = index;
+      placePreview();
+      dirty = true;
+    },
     flyTo(index) {
       const b = layout.buildings[index];
       if (!b) return;
@@ -572,6 +599,7 @@ export function createCityScene(canvas: HTMLCanvasElement, options: SceneOptions
       removeMesh(outlines);
       removeMesh(arcLines);
       scene.remove(selection);
+      scene.remove(preview);
       scene.remove(highlight);
       highlightPlane.geometry.dispose();
       (highlightPlane.material as MeshBasicMaterial).dispose();
@@ -586,6 +614,7 @@ export function createCityScene(canvas: HTMLCanvasElement, options: SceneOptions
       outlineMaterial.dispose();
       arcMaterial.dispose();
       selectionMaterial.dispose();
+      previewMaterial.dispose();
       // No forceContextLoss(): React may re-run the mount effect on the same canvas (Strict Mode), and a
       // lost context cannot be reused. dispose() frees the GPU resources; the canvas goes with its element.
       renderer.dispose();

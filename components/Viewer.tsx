@@ -73,6 +73,8 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   const [mode, setMode] = useState<ColourMode>('hotspot');
   const [view, setView] = useState<View>('3d');
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  // A report-card entry under the pointer or focus: outlined lightly in the city and the treemap.
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   // Folder list: `previewFolder` follows hover or focus, `chosenFolder` is the last click.
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
@@ -229,6 +231,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
   const colours = useMemo(() => layout.buildings.map((b) => colourOf(b.path)), [layout, colourOf]);
 
   const select = useCallback((path: string) => {
+    setPreviewPath(null); // a tap fires hover first and nothing clears it
     setSelectedPath(path);
     setSheetOpen(true); // On phones the details live in the sheet; show them.
     city.current?.flyToPath(path);
@@ -356,7 +359,12 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
             <span>{`Analysed on ${day} at ${shortSha(repo.headSha)}`}</span>
             <CopyLink />
           </div>
-          <ReportCard report={report} selectedPath={selectedPath} onSelect={select}>
+          <ReportCard
+            report={report}
+            selectedPath={selectedPath}
+            onSelect={select}
+            onPreview={setPreviewPath}
+          >
             <FolderList
               folders={folders}
               chosenPath={chosenFolder}
@@ -383,6 +391,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
               layout={layout}
               colours={colours}
               selectedPath={selectedPath}
+              previewPath={previewPath === selectedPath ? null : previewPath}
               arcs={arcs}
               badgedDistricts={badged}
               highlightedDistrict={highlightedFolder}
@@ -395,6 +404,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
               files={files}
               colourOf={colourOf}
               selectedPath={selectedPath}
+              previewPath={previewPath === selectedPath ? null : previewPath}
               badgedDistricts={badged}
               districtPaths={districtPaths}
               highlightedDistrict={highlightedFolder}
