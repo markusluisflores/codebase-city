@@ -60,7 +60,7 @@ describe('HomeGallery', () => {
 
   it('shows the empty state, with no group headings, only when there are no cards at all', () => {
     render(<HomeGallery featured={[]} recent={[]} />);
-    expect(screen.getByText(/no repos in the gallery yet/i)).toBeTruthy();
+    expect(screen.getByText(/no repos to show yet/i)).toBeTruthy();
     expect(screen.queryByText('Featured repos')).toBeNull();
     expect(screen.queryByText('Recently analysed')).toBeNull();
   });

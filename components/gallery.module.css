@@ -53,10 +53,18 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
+  transition:
+    border-color var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
 }
 
 .card:hover {
   border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.card:active {
+  transform: none;
 }
 
 .thumb {

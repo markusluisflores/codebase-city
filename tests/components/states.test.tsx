@@ -116,7 +116,14 @@ describe('loading, empty and retry states', () => {
 
   it('an empty gallery renders the empty state', () => {
     render(<EmptyGallery />);
-    expect(screen.getByText(/no repos in the gallery yet/i)).toBeTruthy();
+    expect(screen.getByText(/no repos to show yet/i)).toBeTruthy();
+  });
+});
+
+describe('tooltip', () => {
+  it('fades in', () => {
+    render(<Tooltip text="src/a.ts" x={0} y={0} />);
+    expect(screen.getByRole('tooltip').className).toContain('fadeFast');
   });
 });
 

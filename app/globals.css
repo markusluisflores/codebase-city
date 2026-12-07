@@ -78,6 +78,11 @@ kbd {
   }
 }
 
+/* Quicker opacity-only enter for small, transient layers (the hover tooltip). */
+.fadeFast {
+  animation: fade var(--dur-fast) var(--ease-out) backwards;
+}
+
 /* A small busy indicator for buttons. Decorative: always aria-hidden in the markup. The one other
    keyframe besides pulse and appear, exempt from the token durations by name (a continuous loop). */
 .spinner {

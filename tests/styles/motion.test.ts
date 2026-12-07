@@ -61,3 +61,22 @@ describe('motion rules', () => {
     expect(block).toContain('animation-duration: 0.01ms !important');
   });
 });
+
+describe('small polish (tooltip, gallery card, form field)', () => {
+  const gallery = modules.find((m) => m.file === 'gallery.module.css')!.css;
+  const states = modules.find((m) => m.file === 'states.module.css')!.css;
+
+  it('the fast fade helper reuses the fade keyframe with the fast token', () => {
+    expect(globals).toMatch(/\.fadeFast\s*\{[^}]*animation:\s*fade var\(--dur-fast\)/);
+  });
+
+  it('a gallery card lifts 2px on hover, settles on press, and animates transform only beside the border', () => {
+    expect(gallery).toMatch(/\.card:hover\s*\{[^}]*transform:\s*translateY\(-2px\)/);
+    expect(gallery).toMatch(/\.card:active\s*\{[^}]*transform:\s*none/);
+    expect(gallery).toMatch(/\.card\s*\{[^}]*transition:[^;]*border-color[^;]*transform/);
+  });
+
+  it('the repo field looks inactive while a job runs', () => {
+    expect(states).toMatch(/\.row input\[readonly\]\s*\{[^}]*cursor:\s*progress/);
+  });
+});
