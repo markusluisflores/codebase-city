@@ -24,6 +24,9 @@ export function CopyLink({ className }: { className?: string }) {
     } catch {
       ok = false;
     }
+    setNote('');
+    // A second click within the window announces again: clear first, then set on the next frame.
+    await new Promise((r) => setTimeout(r, 0));
     setNote(ok ? 'Link copied' : 'Could not copy the link');
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setNote(''), 2500);

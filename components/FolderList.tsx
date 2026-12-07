@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import s from './viewer.module.css';
 
 export interface FolderEntry {
@@ -32,13 +32,15 @@ export function FolderList({ folders, chosenPath, onPreview, onChoose }: FolderL
   // Hover and focus each keep the preview alive: leaving one must not clear it while the other holds it.
   const hovering = useRef(false);
   const focusWithin = useRef(false);
+  // The fade class goes on only while open, so the animation starts at the click, not at mount.
+  const [open, setOpen] = useState(false);
   return (
-    <details className={s.folders}>
+    <details className={s.folders} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className={s.foldersSummary}>
         Folders <span className={s.foldersCount}>{folders.length}</span>
       </summary>
       {/* Opacity-only enter when the section opens; the height change is the browser's, not animated. */}
-      <div className="fade">
+      <div className={open ? 'fade' : undefined}>
         <p className={s.hint}>
           Districts in the city: hover to find one, click to keep it lit (and fly there in 3D).
           Largest first, with file counts.

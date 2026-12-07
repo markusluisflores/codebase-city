@@ -22,6 +22,7 @@ export function Tooltip({ text, x, y }: { text: string; x: number; y: number }) 
       className="fadeFast"
       style={{
         position: 'absolute',
+        width: 'max-content', // natural width, so the edge test measures the real size, not a squeezed one
         left: x + 14,
         top: y + 14,
         maxWidth: 360,

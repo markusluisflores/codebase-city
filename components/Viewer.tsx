@@ -322,11 +322,11 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
           type="button"
           className={s.sheetButton}
           aria-expanded={sheetOpen}
-          // One name: aria-expanded already says shown or hidden, so the label must not flip with it.
-          aria-label="Report card and details"
           onClick={() => setSheetOpen((o) => !o)}
         >
-          {sheetOpen ? 'Hide report card and details' : 'Show report card and details'}
+          Report card and details
+          {/* One fixed label (aria-expanded says open or closed); the arrow is only for sighted users. */}
+          <span aria-hidden="true">{sheetOpen ? ' ▾' : ' ▴'}</span>
         </button>
         <div
           ref={sheet}
