@@ -433,6 +433,49 @@
   opacity: 0.6;
 }
 
+/* Copy link: a quiet text button with a self-clearing note beside it. */
+.copyLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.copyButton {
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.copyButton:hover {
+  opacity: 0.8;
+}
+
+.copyButton:active {
+  opacity: 0.6;
+}
+
+.copyButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.copyNote {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Phones only: the date and the copy link move into the sheet, since the top bar has no room. */
+.asOf {
+  display: none;
+}
+
 .cochange {
   margin: 8px 0 0;
   padding: 0;
@@ -572,8 +615,23 @@
       'canvas';
   }
 
-  .analysed {
+  .analysed,
+  .copyBar {
     display: none;
+  }
+
+  .asOf {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .copyButton {
+    min-height: 44px;
   }
 
   .spacer {

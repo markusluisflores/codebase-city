@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmptyGallery } from '@/components/EmptyGallery';
 import { ErrorState } from '@/components/ErrorState';
 import { LoadingSkeleton } from '@/components/LoadingSkeleton';
@@ -135,5 +135,44 @@ describe('hostile strings', () => {
     const text = screen.getByRole('tooltip').textContent ?? '';
     expect(text.length).toBeLessThanOrEqual(200);
     expect(text.startsWith('<img src=x onerror=alert(1)>')).toBe(true);
+  });
+
+  describe('tooltip placement', () => {
+    function holder(w: number, h: number) {
+      const div = document.createElement('div');
+      Object.defineProperty(div, 'clientWidth', { value: w });
+      Object.defineProperty(div, 'clientHeight', { value: h });
+      document.body.appendChild(div);
+      return div;
+    }
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      document.body.replaceChildren();
+    });
+
+    it('sits below and right of the pointer when there is room', () => {
+      render(<Tooltip text="a" x={50} y={50} />, { container: holder(400, 300) });
+      const el = screen.getByRole('tooltip');
+      expect(el.style.left).toBe('64px');
+      expect(el.style.top).toBe('64px');
+    });
+
+    it('flips to the left and above near the right and bottom edges', () => {
+      render(<Tooltip text="a" x={380} y={280} />, { container: holder(400, 300) });
+      const el = screen.getByRole('tooltip');
+      expect(el.style.left).toBe('266px'); // 380 - 14 - 100
+      expect(el.style.top).toBe('226px'); // 280 - 14 - 40
+    });
+
+    it('never goes left of or above the holder', () => {
+      render(<Tooltip text="a" x={20} y={10} />, { container: holder(60, 30) });
+      const el = screen.getByRole('tooltip');
+      expect(el.style.left).toBe('0px');
+      expect(el.style.top).toBe('0px');
+    });
   });
 });

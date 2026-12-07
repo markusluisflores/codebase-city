@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { FileStat } from '@/lib/analysis/types';
 import { githubFileUrl } from '@/lib/links';
 import { formatAge, formatBytes, percent } from '@/lib/viewer/model';
+import st from './states.module.css';
 import s from './viewer.module.css';
 
 export interface DetailsPanelProps {
@@ -80,7 +81,7 @@ export function DetailsPanel({
               target="_blank"
               rel="noopener noreferrer"
             >
-              Open on GitHub
+              Open on GitHub<span className={st.sr}> (opens in a new tab)</span>
             </a>
           </>
         ) : selectedPath !== null ? (

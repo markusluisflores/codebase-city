@@ -108,6 +108,7 @@ export function CityCanvas({
       scene = createCityScene(el, {
         onHover(h, position) {
           const hit = h ? toHit(h) : null;
+          el.style.cursor = hit ? 'pointer' : '';
           if (!hit) return setTip(null);
           const text = (latest.current.tooltipText ?? ((x: CityHit) => x.path))(hit);
           setTip(text === null ? null : { text, ...position });

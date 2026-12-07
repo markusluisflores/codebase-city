@@ -37,49 +37,52 @@ export function FolderList({ folders, chosenPath, onPreview, onChoose }: FolderL
       <summary className={s.foldersSummary}>
         Folders <span className={s.foldersCount}>{folders.length}</span>
       </summary>
-      <p className={s.hint}>
-        Districts in the city: hover to find one, click to keep it lit (and fly there in 3D).
-        Largest first, with file counts.
-      </p>
-      <ul
-        className={s.folderList}
-        onMouseLeave={() => {
-          hovering.current = false;
-          if (!focusWithin.current) onPreview(null);
-        }}
-      >
-        {shown.map((f) => (
-          <li key={f.path}>
-            <button
-              type="button"
-              className={s.folderRow}
-              data-path={f.path}
-              aria-pressed={chosenPath === f.path}
-              onMouseEnter={() => {
-                hovering.current = true;
-                onPreview(f.path);
-              }}
-              onFocus={() => {
-                focusWithin.current = true;
-                onPreview(f.path);
-              }}
-              onBlur={() => {
-                focusWithin.current = false;
-                if (!hovering.current) onPreview(null);
-              }}
-              onClick={() => onChoose(f.path)}
-            >
-              <span className={s.folderName}>{f.path}</span>
-              <span className={s.folderFiles}>{f.files}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {sorted.length > shown.length ? (
-        <p
-          className={s.hint}
-        >{`${sorted.length - shown.length} smaller folders not listed. Search finds their files.`}</p>
-      ) : null}
+      {/* Opacity-only enter when the section opens; the height change is the browser's, not animated. */}
+      <div className="fade">
+        <p className={s.hint}>
+          Districts in the city: hover to find one, click to keep it lit (and fly there in 3D).
+          Largest first, with file counts.
+        </p>
+        <ul
+          className={s.folderList}
+          onMouseLeave={() => {
+            hovering.current = false;
+            if (!focusWithin.current) onPreview(null);
+          }}
+        >
+          {shown.map((f) => (
+            <li key={f.path}>
+              <button
+                type="button"
+                className={s.folderRow}
+                data-path={f.path}
+                aria-pressed={chosenPath === f.path}
+                onMouseEnter={() => {
+                  hovering.current = true;
+                  onPreview(f.path);
+                }}
+                onFocus={() => {
+                  focusWithin.current = true;
+                  onPreview(f.path);
+                }}
+                onBlur={() => {
+                  focusWithin.current = false;
+                  if (!hovering.current) onPreview(null);
+                }}
+                onClick={() => onChoose(f.path)}
+              >
+                <span className={s.folderName}>{f.path}</span>
+                <span className={s.folderFiles}>{f.files}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {sorted.length > shown.length ? (
+          <p
+            className={s.hint}
+          >{`${sorted.length - shown.length} smaller folders not listed. Search finds their files.`}</p>
+        ) : null}
+      </div>
     </details>
   );
 }

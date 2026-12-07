@@ -21,6 +21,7 @@ import { DetailsPanel } from './DetailsPanel';
 import { FolderList } from './FolderList';
 import { Legend } from './Legend';
 import { ReanalyseStrip } from './ReanalyseStrip';
+import { CopyLink } from './CopyLink';
 import { ReportCard } from './ReportCard';
 import { SearchBox } from './SearchBox';
 import { ThinHistoryNote } from './ThinHistoryNote';
@@ -272,6 +273,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
           {`${repo.owner}/${repo.name}`}
         </h1>
         <span className={s.analysed}>{`analysed on ${day} at ${shortSha(repo.headSha)}`}</span>
+        <CopyLink className={s.copyBar} />
         <span className={s.spacer} />
         <div className={s.toggle} role="group" aria-label="View">
           <button
@@ -320,6 +322,8 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
           type="button"
           className={s.sheetButton}
           aria-expanded={sheetOpen}
+          // One name: aria-expanded already says shown or hidden, so the label must not flip with it.
+          aria-label="Report card and details"
           onClick={() => setSheetOpen((o) => !o)}
         >
           {sheetOpen ? 'Hide report card and details' : 'Show report card and details'}
@@ -348,6 +352,10 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
               Close
             </button>
           ) : null}
+          <div className={s.asOf}>
+            <span>{`Analysed on ${day} at ${shortSha(repo.headSha)}`}</span>
+            <CopyLink />
+          </div>
           <ReportCard report={report} selectedPath={selectedPath} onSelect={select}>
             <FolderList
               folders={folders}

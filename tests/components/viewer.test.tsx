@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useImperativeHandle } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,13 +52,17 @@ const analysis = viewerAnalysis();
 describe('Viewer', () => {
   it('shows "analysed on <date> at <sha>" for a stored row', () => {
     render(<Viewer analysis={analysis} source="live" analysedAt="2026-11-14T10:00:00.000Z" />);
-    expect(screen.getByText(/analysed on 2026-11-14 at bbbbbbb/i)).toBeTruthy();
+    expect(
+      within(screen.getByRole('banner')).getByText(/analysed on 2026-11-14 at bbbbbbb/i),
+    ).toBeTruthy();
     expect(screen.getByText('octo/repo')).toBeTruthy();
   });
 
   it('falls back to the window end for a gallery analysis', () => {
     render(<Viewer analysis={analysis} source="gallery" analysedAt={null} />);
-    expect(screen.getByText(/analysed on 2024-03-09 at bbbbbbb/i)).toBeTruthy();
+    expect(
+      within(screen.getByRole('banner')).getByText(/analysed on 2024-03-09 at bbbbbbb/i),
+    ).toBeTruthy();
   });
 
   it('gives the repo name a title and an ellipsis-safe element', () => {
@@ -217,9 +221,13 @@ describe('Viewer: folder list', () => {
 
   it('a click closes the phone sheet so it does not cover the district', async () => {
     render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
-    await userEvent.click(screen.getByRole('button', { name: /show report card/i }));
+    await userEvent.click(screen.getByRole('button', { name: /report card and details/i }));
     await userEvent.click(srcRow());
-    expect(screen.getByRole('button', { name: /show report card/i })).toBeTruthy();
+    expect(
+      screen
+        .getByRole('button', { name: /report card and details/i })
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
   });
 
   it('in 2D the treemap gets the paths and the tint, and a click does not fly', async () => {
@@ -329,7 +337,9 @@ describe('ViewerLoader', () => {
     render(<ViewerLoader owner="octo" repo="repo" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Check for new commits' }));
     await userEvent.click(screen.getByRole('button', { name: 'Check and re-analyse' }));
-    await waitFor(() => expect(screen.getByText(/25 nov|2026-11-25/i)).toBeTruthy());
+    await waitFor(() =>
+      expect(within(screen.getByRole('banner')).getByText(/25 nov|2026-11-25/i)).toBeTruthy(),
+    );
     expect(screen.queryByText(/may show the previous one/i)).toBeNull();
   });
 
@@ -591,5 +601,45 @@ describe('Viewer: arcs, states and accessibility', () => {
     const entry = document.querySelector('button[data-path="src/a.ts"]');
     expect(spy.mock.contexts).toContain(entry);
     spy.mockRestore();
+  });
+
+  it('Details says the GitHub link opens a new tab, and the sheet button keeps one name', () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    act(() => cityProps?.onSelect?.({ kind: 'building', path: 'src/a.ts' }));
+    const link = screen.getByText(/open on github/i).closest('a')!;
+    expect(link.textContent).toContain('(opens in a new tab)');
+    expect(link.getAttribute('target')).toBe('_blank');
+    const trigger = screen.getByRole('button', { name: 'Report card and details' });
+    // Selecting opens the sheet, and the name stays the same: aria-expanded carries the state.
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('Copy link copies the address without query or hash and says so, then clears the note', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    await userEvent.click(
+      within(screen.getByRole('banner')).getByRole('button', { name: 'Copy link' }),
+    );
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}${window.location.pathname}`);
+    expect(screen.getAllByText('Link copied').length).toBeGreaterThan(0);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3000)));
+    expect(screen.queryByText('Link copied')).toBeNull();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('Copy link says so when the browser refuses clipboard access', async () => {
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: vi.fn().mockRejectedValue(new Error('no')) },
+    });
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    await userEvent.click(
+      within(screen.getByRole('banner')).getByRole('button', { name: 'Copy link' }),
+    );
+    expect(screen.getAllByText('Could not copy the link').length).toBeGreaterThan(0);
+    vi.unstubAllGlobals();
   });
 });

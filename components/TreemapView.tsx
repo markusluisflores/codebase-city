@@ -181,8 +181,12 @@ export function TreemapView({
           const p = at(e);
           const text = p?.hit ? (tooltipText ?? ((x: string) => x))(p.hit.path) : null;
           setTip(p && text !== null ? { text, x: p.x, y: p.y } : null);
+          e.currentTarget.style.cursor = p?.hit ? 'pointer' : '';
         }}
-        onPointerLeave={() => setTip(null)}
+        onPointerLeave={(e) => {
+          setTip(null);
+          e.currentTarget.style.cursor = '';
+        }}
         onClick={(e) => onSelect?.(at(e)?.hit?.path ?? null)}
       />
       {tip ? <Tooltip text={tip.text} x={tip.x} y={tip.y} /> : null}
