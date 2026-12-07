@@ -17,7 +17,7 @@ Implemented on `feat/password-reanalyse-ux` (Mandatory tier). Implementers of UI
   2. `app/gate/page.tsx` + `GateForm.tsx` are leftover from the Fourth Official pattern and nothing links to them (the API returns 401 JSON, no redirect). Delete them or fold into the new unlock panel; do not leave two password UIs.
   3. `.row input` inherits the 15px body size, so iOS Safari zooms the page on focus. Inputs need `font-size: 16px`. Touch targets are about 34px; need 44px.
   4. The existing flow already does the right thing server side for re-analysis: `handleAnalyze` returns `cached` when the head SHA is unchanged (no quota) and starts a job when it moved. So **re-analyse needs no API change**; the viewer simply never calls it for an already-open analysis.
-  5. `/api/analysis/...` is cached on the CDN (`s-maxage=300`), so after a re-analysis finishes the viewer may re-read the old copy for up to 5 minutes. See risk R1.
+  5. `/api/analysis/...` is cached on the CDN (`s-maxage=60` since PR 56, 300 when drafted), so after a re-analysis finishes the viewer may re-read the old copy for up to a minute. See risk R1.
   6. The session is shared-password: there is no user identity. "Unlocked" means "this browser has a valid 7-day cookie", nothing more.
 - **Platform research (from established patterns, not freshly fetched; the `ui-ux-pro-max` search script was missing from the plugin cache, so its Quick Reference rules were used instead):** Vercel/Linear/GitHub put sign-in in the header, not in the page body; "Request access" / "Sign in to continue" is a secondary action, and read-only content stays open. Notion/Figma public links show content to anonymous visitors and attach "Log in to edit" to the action only. GitHub "Re-run jobs" and Vercel "Redeploy" are explicit buttons that say what they cost and disable while running. Relevant ui-ux-pro-max rules: `progressive-disclosure`, `focus-management`, `aria-live-errors`, `touch-target-size` (44px), `password-toggle`, `error-recovery`, `loading-buttons`, `readable-font-size` (16px).
 
@@ -89,7 +89,7 @@ Option 2. Effort about 1 day plus Mandatory reviews; risk medium (a new public s
 - Lock (sign out): `DELETE /api/session` clears the cookie; recommended so a shared machine does not stay unlocked 7 days.
 
 ## 6. Risks
-- R1: CDN `s-maxage=300` may serve the old analysis after re-analysis. Implementation spike: after `done`, compare the loaded `headSha` with the expected one; if equal, show "Updated; the new version appears within about 5 minutes" with a Reload button. Alternative (changes a public contract, needs Mandatory review): shorter s-maxage.
+- R1 (as drafted; `s-maxage` is now 60, PR 56): CDN `s-maxage=300` may serve the old analysis after re-analysis. Implementation spike: after `done`, compare the loaded `headSha` with the expected one; if equal, show "Updated; the new version appears within about 5 minutes" with a Reload button. Alternative (changes a public contract, needs Mandatory review): shorter s-maxage.
 - R2: status route is a new public endpoint: returns only the visitor's own state, `no-store`, no secret, no IP, no counter other than their own.
 - R3: files overlap with the limit session (`lib/session.ts`, `app/api/session/route.ts`, `lib/gate.ts`), so stack after it.
 - R4: the sandbox cost of an unchanged-schema re-run is never incurred; a forced re-run at the same head is not offered (a schema bump already invalidates the cache).

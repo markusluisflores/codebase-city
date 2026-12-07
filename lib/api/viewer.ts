@@ -68,7 +68,7 @@ export async function handleViewer(
   // The CDN keys on the full URL, so a query string or a case variant would each cost one database
   // read of a possibly 8 MB row. Anything but the canonical URL is redirected before any read, with one
   // exception: `?v=<job id>`, which the viewer adds after a job finishes so the reload is a new URL
-  // instead of the 5-minute-old CDN copy. The id must be a UUID of a finished job of THIS repo (a small
+  // instead of the up-to-a-minute-old CDN copy. The id must be a UUID of a finished job of THIS repo (a small
   // indexed read, no analysis read), so the distinct URLs that can ever be served an analysis are bounded
   // by real, quota-limited analyses, not by what a caller can type. A well-formed random UUID still costs
   // one function call, one indexed `jobs` read and a 60 s cached 308 per distinct URL (public and
