@@ -24,6 +24,8 @@ export interface CityCanvasProps {
   /** One hex colour per `layout.buildings` entry, same order. */
   colours: readonly string[];
   selectedPath?: string | null;
+  /** A file to outline lightly while a list entry is hovered or focused, or none. */
+  previewPath?: string | null;
   /** Co-change arcs to draw: the selected file's only, none when nothing is selected. Memoise it. */
   arcs?: readonly Arc[];
   /** Districts to outline (single-owner). */
@@ -50,6 +52,7 @@ export function CityCanvas({
   layout,
   colours,
   selectedPath = null,
+  previewPath = null,
   arcs,
   badgedDistricts,
   highlightedDistrict = null,
@@ -159,6 +162,11 @@ export function CityCanvas({
     const i = selectedPath === null ? undefined : indexByPath.get(selectedPath);
     sceneRef.current?.setSelected(i ?? null);
   }, [selectedPath, indexByPath]);
+
+  useEffect(() => {
+    const i = previewPath === null ? undefined : indexByPath.get(previewPath);
+    sceneRef.current?.setPreview(i ?? null);
+  }, [previewPath, indexByPath, layout]);
 
   useEffect(() => {
     const scene = sceneRef.current;

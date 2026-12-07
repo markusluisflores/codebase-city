@@ -21,6 +21,8 @@ export interface TreemapViewProps {
   /** Hex colour for a rectangle's path (an "(other)" merge rectangle has no file; return the grey). */
   colourOf: (path: string) => string;
   selectedPath?: string | null;
+  /** A file to outline lightly while a list entry is hovered or focused, or none. */
+  previewPath?: string | null;
   /** Districts to outline (single-owner). */
   badgedDistricts?: ReadonlySet<string>;
   /** Every district path (depth-1 and depth-2 folders); the larger ones are named inside their rectangles. */
@@ -38,6 +40,7 @@ export function TreemapView({
   files,
   colourOf,
   selectedPath = null,
+  previewPath = null,
   badgedDistricts,
   districtPaths,
   highlightedDistrict = null,
@@ -143,6 +146,11 @@ export function TreemapView({
     }
     ctx.globalAlpha = 1;
     ctx.lineWidth = 2;
+    const pre = previewPath === null ? undefined : rects.find((r) => r.path === previewPath);
+    if (pre) {
+      ctx.strokeStyle = TOKENS.accent;
+      ctx.strokeRect(pre.x + 1, pre.y + 1, Math.max(0, pre.w - 2), Math.max(0, pre.h - 2));
+    }
     const sel = selectedPath === null ? undefined : rects.find((r) => r.path === selectedPath);
     if (sel) {
       ctx.strokeStyle = '#ffffff';
@@ -153,6 +161,7 @@ export function TreemapView({
     bounds,
     colourOf,
     selectedPath,
+    previewPath,
     size,
     districtBoxes,
     labels,

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useHoverFocus } from '@/lib/viewer/useHoverFocus';
 import type { Report } from '@/lib/analysis/types';
 import s from './viewer.module.css';
 
@@ -6,6 +7,8 @@ export interface ReportCardProps {
   report: Report;
   selectedPath: string | null;
   onSelect: (path: string) => void;
+  /** Called with a path while an entry is hovered or focused, and `null` when neither holds it. */
+  onPreview?: (path: string | null) => void;
   /** Extra sections rendered under the three lists (the folder list). */
   children?: React.ReactNode;
 }
@@ -27,7 +30,14 @@ function Path({ path }: { path: string }) {
 }
 
 /** The text-first equivalent of the canvas: files worth opening, as keyboard-selectable buttons. */
-export function ReportCard({ report, selectedPath, onSelect, children }: ReportCardProps) {
+export function ReportCard({
+  report,
+  selectedPath,
+  onSelect,
+  onPreview,
+  children,
+}: ReportCardProps) {
+  const hover = useHoverFocus((p) => onPreview?.(p));
   const root = useRef<HTMLElement>(null);
   // A selection made on the canvas or in the search scrolls its entry into view, if it has one.
   useEffect(() => {
@@ -56,6 +66,10 @@ export function ReportCard({ report, selectedPath, onSelect, children }: ReportC
                     data-path={path}
                     aria-pressed={selectedPath === path}
                     onClick={() => onSelect(path)}
+                    onMouseEnter={() => hover.enter(path)}
+                    onMouseLeave={hover.leave}
+                    onFocus={() => hover.focus(path)}
+                    onBlur={hover.blur}
                   >
                     <Path path={path} />
                   </button>

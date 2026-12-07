@@ -237,4 +237,27 @@ describe('keyboard use', () => {
     await userEvent.keyboard(' ');
     expect(onSelect).toHaveBeenLastCalledWith('src/b.ts');
   });
+
+  describe('ReportCard preview', () => {
+    it('reports hover and focus on an entry, and clears only when neither holds it', async () => {
+      const a = viewerAnalysis();
+      const calls: (string | null)[] = [];
+      render(
+        <ReportCard
+          report={a.report}
+          onSelect={() => {}}
+          onPreview={(p) => calls.push(p)}
+          selectedPath={null}
+        />,
+      );
+      const entry = document.querySelector('button[data-path]') as HTMLButtonElement;
+      const path = entry.dataset.path!;
+      await userEvent.hover(entry);
+      entry.focus();
+      await userEvent.unhover(entry); // focus still holds it
+      expect(calls.at(-1)).toBe(path);
+      entry.blur();
+      expect(calls.at(-1)).toBeNull();
+    });
+  });
 });

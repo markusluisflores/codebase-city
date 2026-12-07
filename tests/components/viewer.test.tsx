@@ -642,4 +642,33 @@ describe('Viewer: arcs, states and accessibility', () => {
     expect(screen.getAllByText('Could not copy the link').length).toBeGreaterThan(0);
     vi.unstubAllGlobals();
   });
+
+  it('hovering a report-card entry previews it in 3D and in 2D, and clears on leave', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    const entry = document.querySelector('button[data-path="src/a.ts"]') as HTMLButtonElement;
+    await userEvent.hover(entry);
+    expect(cityProps?.previewPath).toBe('src/a.ts');
+    await userEvent.unhover(entry);
+    expect(cityProps?.previewPath).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '2D' }));
+    await userEvent.hover(entry);
+    expect(treemapProps?.previewPath).toBe('src/a.ts');
+  });
+
+  it('the preview goes away when the entry is chosen, so it does not double the selection outline', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    const entry = document.querySelector('button[data-path="src/a.ts"]') as HTMLButtonElement;
+    await userEvent.click(entry); // a click hovers first, then selects
+    expect(cityProps?.selectedPath).toBe('src/a.ts');
+    expect(cityProps?.previewPath).toBeNull();
+  });
+
+  it('hovering the entry that is already selected shows no preview', async () => {
+    render(<Viewer analysis={analysis} source="live" analysedAt={null} />);
+    act(() => cityProps?.onSelect?.({ kind: 'building', path: 'src/a.ts' }));
+    const entry = document.querySelector('button[data-path="src/a.ts"]') as HTMLButtonElement;
+    await userEvent.hover(entry);
+    expect(cityProps?.selectedPath).toBe('src/a.ts');
+    expect(cityProps?.previewPath).toBeNull();
+  });
 });
