@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import s from './viewer.module.css';
 
 export interface FolderEntry {
@@ -28,6 +29,9 @@ export function FolderList({ folders, chosenPath, onPreview, onChoose }: FolderL
     (a, b) => b.files - a.files || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
   );
   const shown = sorted.slice(0, FOLDER_ROWS);
+  // Hover and focus each keep the preview alive: leaving one must not clear it while the other holds it.
+  const hovering = useRef(false);
+  const focusWithin = useRef(false);
   return (
     <details className={s.folders}>
       <summary className={s.foldersSummary}>
@@ -37,7 +41,13 @@ export function FolderList({ folders, chosenPath, onPreview, onChoose }: FolderL
         Districts in the city: hover to find one, click to keep it lit (and fly there in 3D).
         Largest first, with file counts.
       </p>
-      <ul className={s.folderList} onMouseLeave={() => onPreview(null)}>
+      <ul
+        className={s.folderList}
+        onMouseLeave={() => {
+          hovering.current = false;
+          if (!focusWithin.current) onPreview(null);
+        }}
+      >
         {shown.map((f) => (
           <li key={f.path}>
             <button
@@ -45,9 +55,18 @@ export function FolderList({ folders, chosenPath, onPreview, onChoose }: FolderL
               className={s.folderRow}
               data-path={f.path}
               aria-pressed={chosenPath === f.path}
-              onMouseEnter={() => onPreview(f.path)}
-              onFocus={() => onPreview(f.path)}
-              onBlur={() => onPreview(null)}
+              onMouseEnter={() => {
+                hovering.current = true;
+                onPreview(f.path);
+              }}
+              onFocus={() => {
+                focusWithin.current = true;
+                onPreview(f.path);
+              }}
+              onBlur={() => {
+                focusWithin.current = false;
+                if (!hovering.current) onPreview(null);
+              }}
               onClick={() => onChoose(f.path)}
             >
               <span className={s.folderName}>{f.path}</span>

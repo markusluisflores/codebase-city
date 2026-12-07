@@ -356,4 +356,13 @@ describe('AnalyseForm', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(push).not.toHaveBeenCalled();
   });
+
+  it('keeps focus on the repo field when Try again unmounts the error', async () => {
+    handler = () => new Response('<html>', { status: 200 });
+    render(<AnalyseForm />);
+    await submit();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    await flush();
+    expect(document.activeElement).toBe(screen.getByLabelText(/github repository/i));
+  });
 });

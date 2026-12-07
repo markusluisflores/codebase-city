@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { FileStat } from '@/lib/analysis/types';
 import { githubFileUrl } from '@/lib/links';
 import { formatAge, formatBytes, percent } from '@/lib/viewer/model';
@@ -11,13 +12,33 @@ export interface DetailsPanelProps {
   headSha: string;
   /** Window end in unix seconds, the reference for "3 days ago". */
   now: number;
+  /** Clears the selection. The button shows only while something is selected. */
+  onClear?: () => void;
 }
 
 /** Details for the selected file. Every repo-derived string is rendered as a React text node. */
-export function DetailsPanel({ file, selectedPath = null, repo, headSha, now }: DetailsPanelProps) {
+export function DetailsPanel({
+  file,
+  selectedPath = null,
+  repo,
+  headSha,
+  now,
+  onClear,
+}: DetailsPanelProps) {
+  const root = useRef<HTMLElement>(null);
+  const selection = file?.path ?? selectedPath ?? '';
+  // A new selection starts at the top of the panel, not at the last file's scroll offset.
+  useEffect(() => {
+    if (root.current) root.current.scrollTop = 0;
+  }, [selection]);
   return (
-    <aside className={s.right} aria-label="File details">
+    <aside ref={root} className={s.right} aria-label="File details">
       <h2 className={s.panelTitle}>Details</h2>
+      {onClear && selection !== '' ? (
+        <button type="button" className={s.link} onClick={onClear}>
+          Clear selection
+        </button>
+      ) : null}
       {/* Keyed by the selection, so each new selection mounts fresh content that fades in. */}
       <div key={file?.path ?? selectedPath ?? ''} className="appear">
         {file ? (

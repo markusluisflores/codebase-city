@@ -147,6 +147,29 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [sheetOpen]);
 
+  // Escape deselects the file when nothing else wants the key: not in a field or the search box, and
+  // not while the phone sheet is open (there Escape closes the sheet first).
+  useEffect(() => {
+    if (selectedPath === null || modal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest('input, textarea, select, [role="combobox"]')
+      )
+        return;
+      setSelectedPath(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedPath, modal]);
+
+  // The Clear button unmounts with the selection, so focus goes to the canvas region.
+  const clearSelection = useCallback(() => {
+    setSelectedPath(null);
+    main.current?.focus();
+  }, []);
+
   // Modal: focus moves in when the sheet opens. Closing hands it back to the trigger when it would
   // otherwise be lost (inside the now-inert sheet, or dropped to the page). If the layout went wide
   // with the sheet open, focus goes to <main>: the trigger is hidden there and cannot take it.
@@ -338,6 +361,7 @@ export function Viewer({ analysis, analysedAt, reanalyse }: ViewerProps) {
             repo={repo}
             headSha={repo.headSha}
             now={win.to}
+            onClear={clearSelection}
           />
         </div>
       </div>
